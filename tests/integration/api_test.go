@@ -43,7 +43,7 @@ func newTestStack(t *testing.T) (http.Handler, *auth.TokenService) {
 
 	logger := logging.New("info", "json")
 	tokenService := auth.NewTokenService(db)
-	require := tokenService.Require(defaultPermissions())
+	require := tokenService.Require(nil)
 
 	services := &handlers.Services{
 		Projects:   service.NewProjectService(db),

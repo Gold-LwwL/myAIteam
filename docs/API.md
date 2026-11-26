@@ -193,6 +193,17 @@ go run ./cmd/server --issue-token
 
 后续可通过环境变量/配置提供 Token 管理界面（第一版不实现 Web 界面）。
 
+## Token 接口
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| POST | `/api/v1/tokens` | PROJECT_WRITE | 签发 Token（原始 Token 仅返回一次） |
+| GET | `/api/v1/tokens` | PROJECT_WRITE | 查询 Token 元数据（不含哈希） |
+| PUT | `/api/v1/tokens/{id}/status` | PROJECT_WRITE | 启用/禁用（body `{"enabled":bool}`） |
+
+中间件只负责认证；各接口通过 handler 的权限校验（PROJECT_READ/TASK_READ/…）做授权，
+因此可以签发权限范围较窄的 Token。
+
 ### 数据库备份
 
 ```bash

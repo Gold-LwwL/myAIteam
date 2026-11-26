@@ -38,6 +38,10 @@ func NewRouter(logger *logging.Logger, deps Deps, require func(http.Handler) htt
 		ch.Get("/system/info", http.HandlerFunc(system.ServeHTTP))
 		ch.Get("/system/status", http.HandlerFunc(system.ServeHTTP))
 
+		ch.Post("/tokens", h.CreateToken)
+		ch.Get("/tokens", h.ListTokens)
+		ch.Put("/tokens/{id}/status", h.SetTokenStatus)
+
 		ch.Post("/requirements", h.CreateRequirement)
 		ch.Get("/requirements", h.ListRequirements)
 		ch.Get("/requirements/{id}", h.GetRequirement)

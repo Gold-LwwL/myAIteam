@@ -38,7 +38,7 @@ func newFullStack(t *testing.T) (http.Handler, string, *sdkmcp.ClientSession) {
 
 	logger := logging.New("error", "json")
 	tokenService := auth.NewTokenService(db)
-	require := tokenService.Require(defaultPermissions())
+	require := tokenService.Require(nil)
 
 	services := &handlers.Services{
 		Projects:     service.NewProjectService(db),
@@ -438,5 +438,53 @@ func TestRequirementsCRUDOverHTTP(t *testing.T) {
 	code, _ = doRaw(t, router, http.MethodGet, "/api/v1/requirements/"+requirementID, token, nil)
 	if code != http.StatusNotFound {
 		t.Fatalf("get deleted requirement status = %d, want 404", code)
+	}
+}
+
+func TestTokenManagementOverHTTP(t *testing.T) {
+	router, adminToken, _ := newFullStack(t)
+
+	// Issue a second token through the API (raw token returned only once).
+	code, raw := doRaw(t, router, http.MethodPost, "/api/v1/tokens", adminToken, map[string]any{
+		"name": "agent-token", "permissions": []string{"PROJECT_READ", "TASK_READ"},
+	})
+	if code != http.StatusCreated {
+		t.Fatalf("create token status = %d body = %s", code, raw)
+	}
+	var created map[string]any
+	_ = json.Unmarshal(raw, &created)
+	rawToken, _ := created["token"].(string)
+	if rawToken == "" {
+		t.Fatalf("create token response missing raw token: %s", raw)
+	}
+
+	// The new token works.
+	code, _ = doRaw(t, router, http.MethodGet, "/api/v1/projects", rawToken, nil)
+	if code != http.StatusOK {
+		t.Fatalf("new token status = %d, want 200", code)
+	}
+
+	// Locate and disable it.
+	code, raw = doRaw(t, router, http.MethodGet, "/api/v1/tokens", adminToken, nil)
+	var tokens []map[string]any
+	_ = json.Unmarshal(raw, &tokens)
+	tokenID := ""
+	for _, tok := range tokens {
+		if tok["name"] == "agent-token" {
+			tokenID, _ = tok["id"].(string)
+		}
+	}
+	if tokenID == "" {
+		t.Fatalf("created token not listed: %s", raw)
+	}
+	code, _ = doRaw(t, router, http.MethodPut, "/api/v1/tokens/"+tokenID+"/status", adminToken, map[string]any{"enabled": false})
+	if code != http.StatusOK {
+		t.Fatalf("disable token status = %d", code)
+	}
+
+	// Disabled token is rejected.
+	code, _ = doRaw(t, router, http.MethodGet, "/api/v1/projects", rawToken, nil)
+	if code != http.StatusUnauthorized {
+		t.Fatalf("disabled token status = %d, want 401", code)
 	}
 }

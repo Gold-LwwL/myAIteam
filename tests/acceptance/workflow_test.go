@@ -48,7 +48,7 @@ func newStack(t *testing.T) (http.Handler, string, *sdkmcp.ClientSession) {
 
 	logger := logging.New("error", "json")
 	tokenService := auth.NewTokenService(db)
-	require := tokenService.Require(permissions())
+	require := tokenService.Require(nil)
 
 	services := &handlers.Services{
 		Projects:   service.NewProjectService(db),

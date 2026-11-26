@@ -102,8 +102,10 @@ func main() {
 		return
 	}
 
+	// The middleware authenticates the bearer token; each handler enforces its
+	// own required permission, so narrowly-scoped tokens work as intended.
 	tokenService := auth.NewTokenService(db)
-	require := tokenService.Require(defaultPermissions)
+	require := tokenService.Require(nil)
 
 	// Executor manager: launches external agent processes with timeout,
 	// cancellation and output capture.

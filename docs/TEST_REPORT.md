@@ -96,6 +96,11 @@ PM 完成项目，最终校验事件链（PROJECT_CREATED/PROJECT_COMPLETED、TA
   `{"jsonrpc":"2.0","id":1,"result":{...,"serverInfo":{"name":"project-center","version":"1.0.0"}}}`。
 - 关键修复：stdio 模式下日志改写到 stderr，避免污染 stdout 的 JSON-RPC 流。
 
+### 3.11 Token 管理（新增）
+- HTTP：签发第二个 Token（原始值仅返回一次）、列出元数据、禁用后该 Token 请求返回 401。
+- 修复授权缺陷：中间件原先要求“具备全部默认权限”，导致窄权限 Token 被误拒；改为
+  中间件仅认证，具体权限由 Handler 的 `requirePerm` 校验。
+
 ## 4. 实际运行验证
 - 服务二进制构建成功；`--issue-token` 正常签发 64 位 Token 并持久化（仅存 SHA-256 哈希）。
 - 服务启动日志确认：config loaded → database migrated → server started。
@@ -119,6 +124,7 @@ PM 完成项目，最终校验事件链（PROJECT_CREATED/PROJECT_COMPLETED、TA
 13. **需求管理缺失**：仅有 requirements 表，无 Service/API。已补齐 Repository/Service/HTTP CRUD 与测试。
 14. **数据库备份缺失**：已实现 `VACUUM INTO` 备份与 `--backup` CLI，并加测试。
 15. **附件不可下载**：补充 `GET /api/v1/artifacts/{id}`，读取时再次校验存储根目录。
+16. **授权中间件过严**：全局中间件要求所有默认权限，窄权限 Token 被拒绝；改为中间件仅认证、Handler 按端点鉴权。
 
 ## 6. 已知限制 / 未验证项（如实说明）
 
@@ -148,6 +154,7 @@ PM 完成项目，最终校验事件链（PROJECT_CREATED/PROJECT_COMPLETED、TA
 | 数据库备份 / 重启数据恢复 | 已实现，已测试 |
 | 附件下载（存储根校验） | 已实现，已测试 |
 | 真实二进制 stdio MCP 握手 | 已验证 |
+| Token 签发/列表/禁用管理 | 已实现，已测试 |
 | 文档（README/ARCHITECTURE/DATABASE/API/MCP/DEVELOPMENT/TEST_REPORT） | 已提供 |
 
 ## 8. 复现方式

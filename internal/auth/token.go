@@ -80,6 +80,47 @@ func (s *TokenService) Issue(name string, permissions []string, agentID, project
 	return token, nil
 }
 
+// TokenInfo is the non-sensitive view of a stored token.
+type TokenInfo struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	TokenPrefix string    `json:"token_prefix"`
+	Permissions []string  `json:"permissions"`
+	AgentID     *string   `json:"agent_id"`
+	ProjectID   *string   `json:"project_id"`
+	Enabled     bool      `json:"enabled"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// List returns non-sensitive information about every stored token.
+func (s *TokenService) List(ctx context.Context) ([]TokenInfo, error) {
+	records, err := s.repo.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]TokenInfo, 0, len(records))
+	for _, r := range records {
+		out = append(out, TokenInfo{
+			ID:          r.ID,
+			Name:        r.Name,
+			TokenPrefix: r.TokenPrefix,
+			Permissions: r.Permissions,
+			AgentID:     r.AgentID,
+			ProjectID:   r.ProjectID,
+			Enabled:     r.Enabled,
+			CreatedAt:   r.CreatedAt,
+			UpdatedAt:   r.UpdatedAt,
+		})
+	}
+	return out, nil
+}
+
+// SetEnabled enables or disables a token.
+func (s *TokenService) SetEnabled(ctx context.Context, id string, enabled bool) error {
+	return s.repo.SetEnabled(ctx, id, enabled)
+}
+
 // Validate returns the token record for a raw token, rejecting disabled tokens.
 func (s *TokenService) Validate(raw string) (*Token, error) {
 	record, err := s.repo.GetByHash(context.Background(), HashToken(raw))

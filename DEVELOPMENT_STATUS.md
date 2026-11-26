@@ -19,6 +19,7 @@
 - 数据库备份：SQLite `VACUUM INTO` + `--backup` CLI；重启数据恢复测试与快照可读性测试。
 - 附件下载：`GET /api/v1/artifacts/{id}`，读取时校验存储根目录。
 - stdio MCP 修复：stdio 模式日志改写到 stderr，保证 stdout 仅含 JSON-RPC；真实二进制 initialize 握手通过。
+- Token 管理：签发（原始值一次性返回）/列表（不含哈希）/启用禁用接口；修正授权中间件过严问题（改为仅认证 + Handler 按端点鉴权），支持窄权限 Token。
 
 ## 未完成模块 / 未验证项
 
