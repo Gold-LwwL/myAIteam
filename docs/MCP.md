@@ -30,6 +30,7 @@ Streamable HTTP 客户端需要携带 `Authorization: Bearer <token>`，Token �
 - Task：create_task / assign_task / claim_task / release_task / start_task / report_progress / submit_result / get_task / list_tasks / get_task_dependencies
 - Bug：create_bug / get_bug / list_bugs / assign_bug / report_bug_fixed / reopen_bug
 - Test：create_test_plan / submit_test_report / get_test_report
+- Review：submit_review / get_review
 - Event：get_project_events / get_pending_events / ack_event
 
 ## 已实现的 Resources（URI 模板）
@@ -71,6 +72,7 @@ acceptance_test
 - Bug：create_bug / get_bug / list_bugs / assign_bug / report_bug_fixed / reopen_bug
 - Review：submit_review / get_review
 - Test：create_test_plan / submit_test_report / get_test_report
+- Review：submit_review / get_review
 - Event：get_project_events / get_pending_events / ack_event
 
 ## Resources（计划）

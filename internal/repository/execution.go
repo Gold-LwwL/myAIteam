@@ -125,3 +125,12 @@ func (r *ExecutionRepo) SetError(ctx context.Context, id, message string) error 
 	_, err := r.db.ExecContext(ctx, "UPDATE executions SET error_message = ? WHERE id = ?", message, id)
 	return err
 }
+
+// Finalize records the terminal state of an execution (status, timestamps,
+// exit code, output paths and error message).
+func (r *ExecutionRepo) Finalize(ctx context.Context, id, status string, startedAt, finishedAt *time.Time, exitCode int, stdoutPath, stderrPath, errorMessage string) error {
+	_, err := r.db.ExecContext(ctx,
+		`UPDATE executions SET status = ?, started_at = ?, finished_at = ?, exit_code = ?, stdout_path = ?, stderr_path = ?, error_message = ? WHERE id = ?`,
+		status, fmtPtr(startedAt), fmtPtr(finishedAt), exitCode, stdoutPath, stderrPath, errorMessage, id)
+	return err
+}

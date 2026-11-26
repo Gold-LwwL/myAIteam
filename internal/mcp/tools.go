@@ -92,6 +92,10 @@ func (s *Server) registerTools() {
 	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "submit_test_report", Description: "提交测试报告"}, s.toolSubmitTestReport)
 	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "get_test_report", Description: "查询测试报告"}, s.toolGetTestReport)
 
+	// Review
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "submit_review", Description: "提交代码审查结果"}, s.toolSubmitReview)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "get_review", Description: "查询代码审查"}, s.toolGetReview)
+
 	// Event
 	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "get_project_events", Description: "查询项目事件"}, s.toolGetProjectEvents)
 	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "get_pending_events", Description: "查询未处理事件"}, s.toolGetPendingEvents)
@@ -456,6 +460,41 @@ func (s *Server) toolGetTestReport(ctx context.Context, _ *sdkmcp.CallToolReques
 		return nil, model.TestReport{}, err
 	}
 	return nil, *report, nil
+}
+
+// ---- review -----------------------------------------------------------------
+
+type submitReviewInput struct {
+	ProjectID       string   `json:"project_id" jsonschema:"项目 ID"`
+	TaskID          string   `json:"task_id,omitempty" jsonschema:"任务 ID"`
+	ReviewerAgentID string   `json:"reviewer_agent_id,omitempty" jsonschema:"审查 Agent ID"`
+	CommitHash      string   `json:"commit_hash" jsonschema:"对应的 Git commit"`
+	Status          string   `json:"status,omitempty" jsonschema:"pending/in_progress/approved/rejected"`
+	Summary         string   `json:"summary,omitempty" jsonschema:"审查摘要"`
+	Findings        []string `json:"findings,omitempty" jsonschema:"审查意见"`
+	Approved        bool     `json:"approved,omitempty" jsonschema:"是否通过（等价于 status=approved）"`
+}
+
+func (s *Server) toolSubmitReview(ctx context.Context, _ *sdkmcp.CallToolRequest, in submitReviewInput) (*sdkmcp.CallToolResult, model.Review, error) {
+	review, err := s.services.Reviews.Submit(ctx, service.SubmitReviewInput{
+		ProjectID: in.ProjectID, TaskID: strPtr(in.TaskID), ReviewerAgentID: strPtr(in.ReviewerAgentID),
+		CommitHash: in.CommitHash, Status: in.Status, Summary: in.Summary,
+		Findings: in.Findings, Approved: in.Approved,
+	})
+	if err != nil {
+		s.logError("submit_review", err)
+		return nil, model.Review{}, err
+	}
+	return nil, *review, nil
+}
+
+func (s *Server) toolGetReview(ctx context.Context, _ *sdkmcp.CallToolRequest, in idInput) (*sdkmcp.CallToolResult, model.Review, error) {
+	review, err := s.services.Reviews.Get(ctx, in.ID)
+	if err != nil {
+		s.logError("get_review", err)
+		return nil, model.Review{}, err
+	}
+	return nil, *review, nil
 }
 
 // ---- event ------------------------------------------------------------------

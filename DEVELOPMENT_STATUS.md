@@ -2,8 +2,8 @@
 
 ## 当前开发阶段
 
-- **当前阶段：Phase 5（Agent Adapter / Executor）**
-- 计划阶段：Phase 5 → Phase 6 → Phase 7
+- **当前阶段：Phase 7（完整协作流程测试与验收）**
+- 计划阶段：Phase 7
 
 ## 已完成模块
 
@@ -11,12 +11,12 @@
 - Phase 2（核心业务模块）：Repository 层（project/agent/project_agents/task/task_dependencies/message/bug/event/artifact/test_plan/test_report/executions/api_tokens）、Project/Agent/Task/Message/Bug/Event/Test/Execution Service、Task 状态机、任务依赖与循环依赖检测、并发领取保证、Scheduler 基础调度、完整业务测试（含并发领取正确性测试，race 检测通过）。
 - Phase 3（HTTP API）：第 8 章全部接口（系统/项目/Agent/任务/Bug/消息/测试/事件/执行），Bearer Token 认证与权限控制，统一错误响应，集成测试（真实 HTTP 请求验证完整流程与认证）。
 - Phase 4（MCP Server）：官方 Go SDK `github.com/modelcontextprotocol/go-sdk` v1.8.0；stdio（`--mcp-stdio`）与 Streamable HTTP（`/api/v1/mcp`，与 REST 共用 Bearer Token）；Project/Agent/Task/Bug/Test/Event 工具、URI 模板 Resources、Prompts；MCP 客户端集成测试（in-memory transport）。
+- Phase 5（Agent Adapter / Executor）：Executor 接口；通用进程执行器（进程组清理、超时、取消、stdout/stderr 文件捕获、退出码）；Command/Claude Code/Codex/Hermes 适配器（参数依据实际安装 CLI 的 --help 核对）；Manager（并发上限、取消、状态持久化、关闭时等待）；接入 ExecutionService 与 HTTP API；执行器测试（成功/stdout/stderr/退出码/超时/取消/持久化）。
+- Phase 6（测试与质量管理）：Review Service（必须关联 commit、DEV 不得自审通过、通过后任务进入 testing）；测试报告状态流转（pending/running/passed/failed/blocked）；失败报告可自动创建关联 Bug；Artifact 附件存储（大小限制、文件名清洗、路径穿越防护）；HTTP/MCP review 工具；附件上传/查询接口；验收（ACCEPTANCE）通过自动完成任务；相应单元/集成/MCP 测试。
 
 ## 未完成模块
 
-- Phase 5：Agent Adapter（Executor 接口、通用进程、Claude Code/Codex/Hermes 适配、超时/取消/输出捕获）。
-- Phase 6：Review Service、Test Report 与附件管理、Bug 与测试关联、Bug 修复与重新测试流程、Acceptance 流程。
-- Phase 7：完整协作流程端到端验证与验收文档。
+- Phase 7：完整协作流程端到端验证与验收文档（进行中）。
 - 文档完善：docs/ 全套文档、测试报告、已知问题清单。
 
 ## 当前问题
@@ -33,6 +33,8 @@
   - Phase 2 业务测试（核心流程、并发领取唯一性、状态机拒绝非法跳转）
   - Phase 3 集成测试（真实 HTTP 请求：项目/Agent/任务/Bug/事件/执行 + 认证 401/无效 Token）
   - Phase 4 MCP 测试（MCP 客户端连接真实 MCP Server：工具发现、任务流程、Bug、资源、Prompt）
+  - Phase 5 Executor 测试（成功/stdout/stderr/退出码/超时/取消/状态持久化）
+  - 跨传输功能测试：MCP 与 HTTP 共用同一 Service Layer 的数据一致性；HTTP+MCP 混合的 PM/DEV/QA 工作流
 - 并发正确性：`go test -race ./internal/service/` 多次运行通过（单连接串行化保证不重复分配）。
 
 ## 下一步计划

@@ -224,6 +224,11 @@ func (s *BugService) Reopen(ctx context.Context, id string) (*model.Bug, error) 
 	return s.setStatus(ctx, id, model.BugReopened, "BUG_REOPENED")
 }
 
+// Retest marks a fixed bug as being retested.
+func (s *BugService) Retest(ctx context.Context, id string) (*model.Bug, error) {
+	return s.setStatus(ctx, id, model.BugRetesting, "BUG_RETESTING")
+}
+
 func (s *BugService) setStatus(ctx context.Context, id string, to model.BugStatus, eventType string) (*model.Bug, error) {
 	return runTxValue(ctx, s.db, func(ctx context.Context, tx repository.DBTX) (model.Bug, error) {
 		bug, err := newBugRepo(tx).Get(ctx, id)

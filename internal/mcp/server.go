@@ -21,6 +21,7 @@ type Services struct {
 	Bugs       *service.BugService
 	Messages   *service.MessageService
 	Tests      *service.TestService
+	Reviews    *service.ReviewService
 	Events     *service.EventService
 	Executions *service.ExecutionService
 	Scheduler  *service.SchedulerService
@@ -65,6 +66,13 @@ func (s *Server) StreamableHTTPHandler() http.Handler {
 	return sdkmcp.NewStreamableHTTPHandler(func(*http.Request) *sdkmcp.Server {
 		return s.sdk
 	}, nil)
+}
+
+func strPtr(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
 
 // logError logs an MCP handler error without leaking internals to the client.

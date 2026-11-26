@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
@@ -22,6 +23,7 @@ import (
 	"project-center/internal/auth"
 	"project-center/internal/config"
 	"project-center/internal/database"
+	"project-center/internal/executor"
 	"project-center/internal/logging"
 	"project-center/internal/mcp"
 	"project-center/internal/service"
@@ -86,6 +88,18 @@ func main() {
 	tokenService := auth.NewTokenService(db)
 	require := tokenService.Require(defaultPermissions)
 
+	// Executor manager: launches external agent processes with timeout,
+	// cancellation and output capture.
+	executionStorage := filepath.Join(cfg.Storage.Logs, "executions")
+	execManager := executor.NewManager(db, executionStorage, cfg.Executor.MaxConcurrent, logger.Logger)
+	execManager.Register(executor.NewCommandExecutor())
+	execManager.Register(executor.NewClaudeExecutor())
+	execManager.Register(executor.NewCodexExecutor())
+	execManager.Register(executor.NewHermesExecutor())
+	executionService := service.NewExecutionService(db)
+	executionService.SetManager(execManager)
+	executionService.SetDefaultTimeout(cfg.Executor.DefaultTimeout)
+
 	services := &handlers.Services{
 		Projects:   service.NewProjectService(db),
 		Agents:     service.NewAgentService(db),
@@ -93,8 +107,10 @@ func main() {
 		Bugs:       service.NewBugService(db),
 		Messages:   service.NewMessageService(db),
 		Tests:      service.NewTestService(db),
+		Reviews:    service.NewReviewService(db),
+		Artifacts:  service.NewArtifactService(db, cfg.Storage.Root),
 		Events:     service.NewEventService(db),
-		Executions: service.NewExecutionService(db),
+		Executions: executionService,
 		Scheduler:  service.NewSchedulerService(db),
 		Tokens:     tokenService,
 	}
@@ -107,6 +123,7 @@ func main() {
 		Bugs:       services.Bugs,
 		Messages:   services.Messages,
 		Tests:      services.Tests,
+		Reviews:    services.Reviews,
 		Events:     services.Events,
 		Executions: services.Executions,
 		Scheduler:  services.Scheduler,
@@ -175,6 +192,19 @@ func main() {
 			logger.Error("server shutdown failed", "error", err)
 		} else {
 			logger.Info("server stopped")
+		}
+
+		// Give in-flight agent processes a short grace period to exit.
+		drained := make(chan struct{})
+		go func() {
+			execManager.Wait()
+			close(drained)
+		}()
+		select {
+		case <-drained:
+			logger.Info("executions drained")
+		case <-time.After(5 * time.Second):
+			logger.Warn("timeout waiting for executions to finish")
 		}
 	}
 }

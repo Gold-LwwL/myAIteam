@@ -75,14 +75,24 @@ func (s *TestService) GetReport(ctx context.Context, id string) (*model.TestRepo
 
 type SubmitTestReportInput struct {
 	ProjectID     string
-	TaskID        *string
-	TesterAgentID *string
-	TestType      string
-	Summary       string
-	Environment   string
+	TaskID            *string
+	TesterAgentID     *string
+	TestType          string
+	Status            string
+	Summary           string
+	Environment       string
+	CreateBugOnFailure bool
+	BugTitle          string
+	BugDescription    string
 }
 
-// SubmitTestReport records a new test report (status pending).
+var testReportStatuses = map[string]bool{
+	"pending": true, "running": true, "passed": true, "failed": true, "blocked": true,
+}
+
+// SubmitTestReport records a test report. When the status is failed and
+// CreateBugOnFailure is set, a Bug linked to the task is created in the same
+// transaction.
 func (s *TestService) SubmitTestReport(ctx context.Context, in SubmitTestReportInput) (*model.TestReport, error) {
 	return runTxValue(ctx, s.db, func(ctx context.Context, tx repository.DBTX) (model.TestReport, error) {
 		if _, err := newProjectRepo(tx).Get(ctx, in.ProjectID); err != nil {
@@ -91,20 +101,105 @@ func (s *TestService) SubmitTestReport(ctx context.Context, in SubmitTestReportI
 		if !testTypes[strings.ToUpper(in.TestType)] {
 			return model.TestReport{}, &TxError{"unknown test type"}
 		}
+		status := strings.ToLower(in.Status)
+		if status == "" {
+			status = "pending"
+		}
+		if !testReportStatuses[status] {
+			return model.TestReport{}, &TxError{"unknown test report status"}
+		}
+		if in.TaskID != nil && *in.TaskID != "" {
+			if _, err := newTaskRepo(tx).Get(ctx, *in.TaskID); err != nil {
+				return model.TestReport{}, err
+			}
+		}
+
 		report := model.TestReport{
-			ID:           id.New(),
-			ProjectID:    in.ProjectID,
-			TaskID:       in.TaskID,
+			ID:            id.New(),
+			ProjectID:     in.ProjectID,
+			TaskID:        in.TaskID,
 			TesterAgentID: in.TesterAgentID,
-			TestType:     strings.ToUpper(in.TestType),
-			Status:       "pending",
-			Summary:      in.Summary,
-			Environment:  in.Environment,
+			TestType:      strings.ToUpper(in.TestType),
+			Status:        status,
+			Summary:       in.Summary,
+			Environment:   in.Environment,
 		}
 		if err := newTestReportRepo(tx).Create(ctx, &report); err != nil {
 			return model.TestReport{}, err
 		}
-		return report, emitEvent(ctx, tx, &in.ProjectID, "TEST_REPORT_SUBMITTED", "TEST_REPORT", report.ID,
-			jsonMarshal(map[string]string{"test_type": report.TestType}))
+
+		eventType := "TEST_REPORT_SUBMITTED"
+		switch status {
+		case "passed":
+			eventType = "TEST_PASSED"
+		case "failed":
+			eventType = "TEST_FAILED"
+		}
+
+		if status == "failed" && in.CreateBugOnFailure {
+			title := in.BugTitle
+			if title == "" {
+				title = "测试失败：" + report.TestType
+			}
+			description := in.BugDescription
+			if description == "" {
+				description = in.Summary
+			}
+			bug := model.Bug{
+				ID:          id.New(),
+				ProjectID:   in.ProjectID,
+				TaskID:      in.TaskID,
+				Title:       title,
+				Description: description,
+				Severity:    "major",
+				Priority:    "normal",
+				Status:      string(model.BugOpen),
+				Environment: in.Environment,
+			}
+			if err := newBugRepo(tx).Create(ctx, &bug); err != nil {
+				return model.TestReport{}, err
+			}
+			if err := emitEvent(ctx, tx, &in.ProjectID, "BUG_CREATED", "BUG", bug.ID, jsonMarshal(bug)); err != nil {
+				return model.TestReport{}, err
+			}
+		}
+
+		// A passing acceptance test completes the associated task: acceptance
+		// is what turns "tested" into "accepted".
+		if status == "passed" && report.TestType == "ACCEPTANCE" && report.TaskID != nil && *report.TaskID != "" {
+			if err := newTaskRepo(tx).SetCompleted(ctx, *report.TaskID); err != nil {
+				return model.TestReport{}, err
+			}
+		}
+
+		return report, emitEvent(ctx, tx, &in.ProjectID, eventType, "TEST_REPORT", report.ID,
+			jsonMarshal(map[string]string{"test_type": report.TestType, "status": report.Status}))
+	})
+}
+
+// UpdateReportStatus changes a test report status (e.g. running -> passed/failed).
+func (s *TestService) UpdateReportStatus(ctx context.Context, id, status string) (*model.TestReport, error) {
+	return runTxValue(ctx, s.db, func(ctx context.Context, tx repository.DBTX) (model.TestReport, error) {
+		report, err := newTestReportRepo(tx).Get(ctx, id)
+		if err != nil {
+			return model.TestReport{}, err
+		}
+		status = strings.ToLower(status)
+		if !testReportStatuses[status] {
+			return model.TestReport{}, &TxError{"unknown test report status"}
+		}
+		if err := newTestReportRepo(tx).SetStatus(ctx, id, status); err != nil {
+			return model.TestReport{}, err
+		}
+		report.Status = status
+		eventType := "TEST_REPORT_UPDATED"
+		switch status {
+		case "passed":
+			eventType = "TEST_PASSED"
+		case "failed":
+			eventType = "TEST_FAILED"
+		}
+		return *report, emitEvent(ctx, tx, &report.ProjectID, eventType, "TEST_REPORT", id,
+			jsonMarshal(map[string]string{"status": status}))
 	})
 }

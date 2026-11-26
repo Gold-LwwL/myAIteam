@@ -93,6 +93,16 @@ func NewRouter(logger *logging.Logger, deps Deps, require func(http.Handler) htt
 		ch.Post("/tests/reports", h.SubmitTestReport)
 		ch.Get("/tests/reports", h.ListTestReports)
 		ch.Get("/tests/reports/{id}", h.GetTestReport)
+		ch.Post("/tests/reports/{id}/status", h.UpdateTestReportStatus)
+		ch.Post("/tests/reports/{id}/attachments", h.UploadReportAttachment)
+		ch.Get("/tests/reports/{id}/attachments", h.ListReportAttachments)
+
+		ch.Post("/reviews", h.SubmitReview)
+		ch.Get("/reviews/{id}", h.GetReview)
+		ch.Get("/tasks/{id}/reviews", h.ListTaskReviews)
+
+		ch.Post("/bugs/{id}/attachments", h.UploadBugAttachment)
+		ch.Get("/bugs/{id}/attachments", h.ListBugAttachments)
 
 		ch.Get("/events", h.ListEvents)
 		ch.Get("/events/pending", h.PendingEvents)

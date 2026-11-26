@@ -6,13 +6,15 @@ import (
 )
 
 type createExecutionRequest struct {
-	ProjectID         string   `json:"project_id"`
-	TaskID            string   `json:"task_id"`
-	AgentID           string   `json:"agent_id"`
-	ExecutorType      string   `json:"executor_type"`
-	Command           string   `json:"command"`
-	WorkingDirectory  string   `json:"working_directory"`
-	Env               []string `json:"env"`
+	ProjectID        string   `json:"project_id"`
+	TaskID           string   `json:"task_id"`
+	AgentID          string   `json:"agent_id"`
+	ExecutorType     string   `json:"executor_type"`
+	Command          string   `json:"command"`
+	Args             []string `json:"args"`
+	Prompt           string   `json:"prompt"`
+	WorkingDirectory string   `json:"working_directory"`
+	Env              []string `json:"env"`
 }
 
 // CreateExecution records a new external agent process execution.

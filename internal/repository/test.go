@@ -101,6 +101,12 @@ func (r *TestReportRepo) Create(ctx context.Context, rep *model.TestReport) erro
 	return err
 }
 
+// SetStatus changes a test report status.
+func (r *TestReportRepo) SetStatus(ctx context.Context, id, status string) error {
+	_, err := r.db.ExecContext(ctx, "UPDATE test_reports SET status = ? WHERE id = ?", status, id)
+	return err
+}
+
 // Get returns a test report by id or ErrNotFound.
 func (r *TestReportRepo) Get(ctx context.Context, id string) (*model.TestReport, error) {
 	row := r.db.QueryRowContext(ctx,

@@ -117,6 +117,8 @@ draft/pending -> assigned -> in_progress -> submitted -> reviewing/testing -> co
 | POST | `/api/v1/bugs/{id}/fix` | BUG_UPDATE | 标记修复 |
 | POST | `/api/v1/bugs/{id}/verify` | BUG_UPDATE | 验证通过 |
 | POST | `/api/v1/bugs/{id}/reopen` | BUG_UPDATE | 重新打开 |
+| POST | `/api/v1/bugs/{id}/attachments` | BUG_UPDATE | 上传 Bug 附件（multipart `file`） |
+| GET | `/api/v1/bugs/{id}/attachments` | BUG_READ | 查询 Bug 附件 |
 
 ## 消息接口
 
@@ -133,9 +135,22 @@ draft/pending -> assigned -> in_progress -> submitted -> reviewing/testing -> co
 |---|---|---|---|
 | POST | `/api/v1/tests/plans` | TEST_SUBMIT | 创建测试计划 |
 | GET | `/api/v1/tests/plans` | TEST_READ | 查询测试计划 |
-| POST | `/api/v1/tests/reports` | TEST_SUBMIT | 提交测试报告 |
+| POST | `/api/v1/tests/reports` | TEST_SUBMIT | 提交测试报告（可带 status；失败可 create_bug_on_failure） |
 | GET | `/api/v1/tests/reports` | TEST_READ | 查询测试报告 |
 | GET | `/api/v1/tests/reports/{id}` | TEST_READ | 查询测试报告 |
+| POST | `/api/v1/tests/reports/{id}/status` | TEST_SUBMIT | 更新测试报告状态 |
+| POST | `/api/v1/tests/reports/{id}/attachments` | TEST_SUBMIT | 上传截图/日志等附件（multipart `file`） |
+| GET | `/api/v1/tests/reports/{id}/attachments` | TEST_READ | 查询报告附件 |
+
+## 审查接口
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| POST | `/api/v1/reviews` | TASK_APPROVE | 提交代码审查结果（必须关联 commit） |
+| GET | `/api/v1/reviews/{id}` | TASK_READ | 查询审查记录 |
+| GET | `/api/v1/tasks/{id}/reviews` | TASK_READ | 查询任务的审查记录 |
+
+审查规则：审查必须关联具体 Git commit；开发 Agent（role=DEV）不得作为最终批准者。审查通过后任务进入 testing，拒绝则退回 in_progress。
 
 ## 事件接口
 

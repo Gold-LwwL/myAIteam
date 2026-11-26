@@ -15,12 +15,16 @@ type createTestPlanRequest struct {
 }
 
 type submitTestReportRequest struct {
-	ProjectID     string `json:"project_id"`
-	TaskID        string `json:"task_id"`
-	TesterAgentID string `json:"tester_agent_id"`
-	TestType      string `json:"test_type"`
-	Summary       string `json:"summary"`
-	Environment   string `json:"environment"`
+	ProjectID          string `json:"project_id"`
+	TaskID             string `json:"task_id"`
+	TesterAgentID      string `json:"tester_agent_id"`
+	TestType           string `json:"test_type"`
+	Status             string `json:"status"`
+	Summary            string `json:"summary"`
+	Environment        string `json:"environment"`
+	CreateBugOnFailure bool   `json:"create_bug_on_failure"`
+	BugTitle           string `json:"bug_title"`
+	BugDescription     string `json:"bug_description"`
 }
 
 // CreateTestPlan creates a test plan.
@@ -98,6 +102,29 @@ func (h *Handler) GetTestReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	report, err := h.Services.Tests.GetReport(r.Context(), idParam(r, "id"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	respondOK(w, report)
+}
+
+type updateTestReportStatusRequest struct {
+	Status string `json:"status"`
+}
+
+// UpdateTestReportStatus updates a test report status (running/passed/failed/...).
+func (h *Handler) UpdateTestReportStatus(w http.ResponseWriter, r *http.Request) {
+	if !requirePerm(r, "TEST_SUBMIT") {
+		permDenied(w, "TEST_SUBMIT")
+		return
+	}
+	var req updateTestReportStatusRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		badRequest(w, "invalid JSON body")
+		return
+	}
+	report, err := h.Services.Tests.UpdateReportStatus(r.Context(), idParam(r, "id"), req.Status)
 	if err != nil {
 		writeError(w, err)
 		return

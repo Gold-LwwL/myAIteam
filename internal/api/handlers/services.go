@@ -84,12 +84,16 @@ func createBugInputFromRequest(req createBugRequest) service.CreateBugInput {
 
 func submitTestReportInputFromRequest(req submitTestReportRequest) service.SubmitTestReportInput {
 	return service.SubmitTestReportInput{
-		ProjectID:     req.ProjectID,
-		TaskID:        strPtr(req.TaskID),
-		TesterAgentID: strPtr(req.TesterAgentID),
-		TestType:      req.TestType,
-		Summary:       req.Summary,
-		Environment:   req.Environment,
+		ProjectID:          req.ProjectID,
+		TaskID:             strPtr(req.TaskID),
+		TesterAgentID:      strPtr(req.TesterAgentID),
+		TestType:           req.TestType,
+		Status:             req.Status,
+		Summary:            req.Summary,
+		Environment:        req.Environment,
+		CreateBugOnFailure: req.CreateBugOnFailure,
+		BugTitle:           req.BugTitle,
+		BugDescription:     req.BugDescription,
 	}
 }
 
@@ -100,6 +104,8 @@ func createExecutionInputFromRequest(req createExecutionRequest) service.CreateE
 		AgentID:          req.AgentID,
 		ExecutorType:     req.ExecutorType,
 		Command:          req.Command,
+		Args:             req.Args,
+		Prompt:           req.Prompt,
 		WorkingDirectory: req.WorkingDirectory,
 		Env:              req.Env,
 	}
@@ -177,6 +183,19 @@ func serviceSubmitTaskInput(req submitTaskRequest) service.SubmitResultInput {
 	}
 }
 
+func serviceSubmitReviewInput(req submitReviewRequest) service.SubmitReviewInput {
+	return service.SubmitReviewInput{
+		ProjectID:       req.ProjectID,
+		TaskID:          strPtr(req.TaskID),
+		ReviewerAgentID: strPtr(req.ReviewerAgentID),
+		CommitHash:      req.CommitHash,
+		Status:          req.Status,
+		Summary:         req.Summary,
+		Findings:        req.Findings,
+		Approved:        req.Approved,
+	}
+}
+
 func serviceCreateTestPlanInput(req createTestPlanRequest) service.CreateTestPlanInput {
 	return service.CreateTestPlanInput{
 		ProjectID: req.ProjectID, TaskID: strPtr(req.TaskID), TesterAgentID: strPtr(req.TesterAgentID),
@@ -200,6 +219,8 @@ type Services struct {
 	Bugs       *service.BugService
 	Messages   *service.MessageService
 	Tests      *service.TestService
+	Reviews    *service.ReviewService
+	Artifacts  *service.ArtifactService
 	Events     *service.EventService
 	Executions *service.ExecutionService
 	Scheduler  *service.SchedulerService

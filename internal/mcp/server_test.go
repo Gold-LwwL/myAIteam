@@ -33,6 +33,7 @@ func newTestStack(t *testing.T) (*sdkmcp.ClientSession, *Services) {
 		Bugs:       service.NewBugService(db),
 		Messages:   service.NewMessageService(db),
 		Tests:      service.NewTestService(db),
+		Reviews:    service.NewReviewService(db),
 		Events:     service.NewEventService(db),
 		Executions: service.NewExecutionService(db),
 		Scheduler:  service.NewSchedulerService(db),
@@ -94,6 +95,11 @@ type taskView struct {
 type bugView struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
+}
+
+type reviewView struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
 }
 
 func TestMCPListTools(t *testing.T) {
@@ -190,5 +196,42 @@ func TestMCPPrompts(t *testing.T) {
 	}
 	if len(got.Messages) == 0 {
 		t.Fatal("prompt returned no messages")
+	}
+}
+
+func TestMCPReviewTools(t *testing.T) {
+	ctx := context.Background()
+	cs, _ := newTestStack(t)
+
+	project := call[projectView](t, ctx, cs, "create_project", map[string]any{"name": "ReviewProj"})
+	dev := call[agentView](t, ctx, cs, "register_agent", map[string]any{"name": "DEV-1", "role": "DEV"})
+	reviewer := call[agentView](t, ctx, cs, "register_agent", map[string]any{"name": "REV-1", "role": "CODE_REVIEW"})
+	task := call[taskView](t, ctx, cs, "create_task", map[string]any{
+		"project_id": project.ID, "title": "reviewed work", "task_type": "DEVELOPMENT",
+	})
+
+	// Development agents may not be the final approver. Tool-level failures are
+	// reported through IsError rather than a transport error.
+	res, err := cs.CallTool(ctx, &sdkmcp.CallToolParams{Name: "submit_review", Arguments: map[string]any{
+		"project_id": project.ID, "task_id": task.ID, "reviewer_agent_id": dev.ID,
+		"commit_hash": "abc123", "approved": true,
+	}})
+	if err != nil {
+		t.Fatalf("call submit_review: %v", err)
+	}
+	if !res.IsError {
+		t.Fatal("expected dev self-approval to be rejected by the tool")
+	}
+
+	review := call[reviewView](t, ctx, cs, "submit_review", map[string]any{
+		"project_id": project.ID, "task_id": task.ID, "reviewer_agent_id": reviewer.ID,
+		"commit_hash": "abc123", "summary": "ok", "approved": true,
+	})
+	if review.Status != "approved" {
+		t.Fatalf("review status = %q, want approved", review.Status)
+	}
+	fetched := call[reviewView](t, ctx, cs, "get_review", map[string]any{"id": review.ID})
+	if fetched.ID != review.ID || fetched.Status != "approved" {
+		t.Fatalf("get_review = %+v, want %+v", fetched, review)
 	}
 }
