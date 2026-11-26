@@ -42,6 +42,10 @@ func newEventRepo(tx repository.DBTX) *repository.EventRepo { return repository.
 func newMessageRepo(tx repository.DBTX) *repository.MessageRepo { return repository.NewMessageRepo(tx) }
 func newBugRepo(tx repository.DBTX) *repository.BugRepo { return repository.NewBugRepo(tx) }
 func newTaskRepo(tx repository.DBTX) *repository.TaskRepo { return repository.NewTaskRepo(tx) }
+func newTestPlanRepo(tx repository.DBTX) *repository.TestPlanRepo { return repository.NewTestPlanRepo(tx) }
+func newTestReportRepo(tx repository.DBTX) *repository.TestReportRepo { return repository.NewTestReportRepo(tx) }
+func newArtifactRepo(tx repository.DBTX) *repository.ArtifactRepo { return repository.NewArtifactRepo(tx) }
+func newExecutionRepo(tx repository.DBTX) *repository.ExecutionRepo { return repository.NewExecutionRepo(tx) }
 
 // jsonMarshal renders a value into a JSON payload string, or "" on failure.
 func jsonMarshal(v any) string {

@@ -92,6 +92,25 @@ func (r *TaskRepo) Get(ctx context.Context, id string) (*model.Task, error) {
 	return &t, nil
 }
 
+// ListAll returns all tasks ordered by creation time.
+func (r *TaskRepo) ListAll(ctx context.Context) ([]model.Task, error) {
+	rows, err := r.db.QueryContext(ctx, "SELECT "+taskColumns+" FROM tasks ORDER BY created_at ASC")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []model.Task
+	for rows.Next() {
+		var t model.Task
+		if err := scanTask(rows, &t); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
 // ListByProject returns all tasks for a project ordered by creation time.
 func (r *TaskRepo) ListByProject(ctx context.Context, projectID string) ([]model.Task, error) {
 	rows, err := r.db.QueryContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE project_id = ? ORDER BY created_at ASC", projectID)

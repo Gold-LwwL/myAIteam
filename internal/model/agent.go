@@ -5,17 +5,17 @@ import "time"
 // Agent is a working unit with a defined role and runtime. Agents are not
 // model versions; one agent can participate in many projects.
 type Agent struct {
-	ID           string
-	Name         string
-	Role         string
-	Description  string
-	RuntimeType  string
-	Endpoint     string
-	Capabilities []string
-	Status       AgentStatus
-	LastSeenAt   *time.Time
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Role         string   `json:"role"`
+	Description  string   `json:"description"`
+	RuntimeType  string   `json:"runtime_type"`
+	Endpoint     string   `json:"endpoint"`
+	Capabilities []string `json:"capabilities"`
+	Status       AgentStatus `json:"status"`
+	LastSeenAt   *time.Time `json:"last_seen_at"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 // AgentStatus is the online/lifetime status of an agent.

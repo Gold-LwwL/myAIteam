@@ -113,6 +113,66 @@ func (s *BugService) List(ctx context.Context, projectID *string, status string)
 	return newBugRepo(s.db).List(ctx, projectID, status)
 }
 
+// UpdateBugInput carries optional bug fields to update.
+type UpdateBugInput struct {
+	Title             *string
+	Description       *string
+	Severity          *string
+	Priority          *string
+	TaskID            *string
+	ReproductionSteps *string
+	ExpectedResult    *string
+	ActualResult      *string
+	Environment       *string
+}
+
+// Update applies non-nil bug fields.
+func (s *BugService) Update(ctx context.Context, id string, in UpdateBugInput) (*model.Bug, error) {
+	return runTxValue(ctx, s.db, func(ctx context.Context, tx repository.DBTX) (model.Bug, error) {
+		bug, err := newBugRepo(tx).Get(ctx, id)
+		if err != nil {
+			return model.Bug{}, err
+		}
+		if in.Title != nil {
+			bug.Title = *in.Title
+		}
+		if in.Description != nil {
+			bug.Description = *in.Description
+		}
+		if in.Severity != nil {
+			bug.Severity = strings.ToLower(*in.Severity)
+			if !bugSeverities[bug.Severity] {
+				return model.Bug{}, &TxError{"unknown bug severity"}
+			}
+		}
+		if in.Priority != nil {
+			bug.Priority = strings.ToLower(*in.Priority)
+			if !taskPriorities[bug.Priority] {
+				return model.Bug{}, &TxError{"unknown bug priority"}
+			}
+		}
+		if in.TaskID != nil {
+			bug.TaskID = in.TaskID
+		}
+		if in.ReproductionSteps != nil {
+			bug.ReproductionSteps = *in.ReproductionSteps
+		}
+		if in.ExpectedResult != nil {
+			bug.ExpectedResult = *in.ExpectedResult
+		}
+		if in.ActualResult != nil {
+			bug.ActualResult = *in.ActualResult
+		}
+		if in.Environment != nil {
+			bug.Environment = *in.Environment
+		}
+		if err := newBugRepo(tx).Update(ctx, bug); err != nil {
+			return model.Bug{}, err
+		}
+		return *bug, nil
+	})
+}
+
 // Assign assigns a bug to an agent.
 func (s *BugService) Assign(ctx context.Context, id, agentID string) (*model.Bug, error) {
 	return runTxValue(ctx, s.db, func(ctx context.Context, tx repository.DBTX) (model.Bug, error) {

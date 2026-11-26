@@ -127,6 +127,11 @@ func (s *TaskService) Get(ctx context.Context, id string) (*model.Task, error) {
 	return newTaskRepo(s.db).Get(ctx, id)
 }
 
+// ListAll returns all tasks.
+func (s *TaskService) ListAll(ctx context.Context) ([]model.Task, error) {
+	return newTaskRepo(s.db).ListAll(ctx)
+}
+
 func (s *TaskService) ListByProject(ctx context.Context, projectID string) ([]model.Task, error) {
 	return newTaskRepo(s.db).ListByProject(ctx, projectID)
 }

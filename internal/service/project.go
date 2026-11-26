@@ -144,3 +144,37 @@ func (s *ProjectService) ListAgents(ctx context.Context, projectID string) ([]re
 func newProjectAgentRepo(tx repository.DBTX) *repository.ProjectAgentRepo { return repository.NewProjectAgentRepo(tx) }
 
 func projectJSON(project *model.Project) string { return jsonMarshal(project) }
+
+// ProjectSummary is the aggregated status view for a project.
+type ProjectSummary struct {
+	Project *model.Project `json:"project"`
+	Agents  int            `json:"agents"`
+	Tasks   int            `json:"tasks"`
+	Bugs    int            `json:"bugs"`
+	Events  int            `json:"events"`
+}
+
+// Status returns the project plus summary counts.
+func (s *ProjectService) Status(ctx context.Context, id string) (*ProjectSummary, error) {
+	project, err := s.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	agents, err := newProjectAgentRepo(s.db).ListByProject(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	tasks, err := newTaskRepo(s.db).ListByProject(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	bugs, err := newBugRepo(s.db).ListByProject(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	events, err := newEventRepo(s.db).List(ctx, &id, "")
+	if err != nil {
+		return nil, err
+	}
+	return &ProjectSummary{Project: project, Agents: len(agents), Tasks: len(tasks), Bugs: len(bugs), Events: len(events)}, nil
+}

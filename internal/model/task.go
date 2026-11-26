@@ -4,21 +4,21 @@ import "time"
 
 // Task represents a unit of work in a project.
 type Task struct {
-	ID              string
-	ProjectID       string
-	ParentTaskID    *string
-	Title           string
-	Description     string
-	TaskType        string
-	Priority        string
-	Status          TaskStatus
-	AssignedAgentID *string
-	CreatedBy       *string
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
-	StartedAt       *time.Time
-	CompletedAt     *time.Time
-	Deadline        *time.Time
+	ID              string     `json:"id"`
+	ProjectID       string     `json:"project_id"`
+	ParentTaskID    *string    `json:"parent_task_id"`
+	Title           string     `json:"title"`
+	Description     string     `json:"description"`
+	TaskType        string     `json:"task_type"`
+	Priority        string     `json:"priority"`
+	Status          TaskStatus `json:"status"`
+	AssignedAgentID *string    `json:"assigned_agent_id"`
+	CreatedBy       *string    `json:"created_by"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+	StartedAt       *time.Time `json:"started_at"`
+	CompletedAt     *time.Time `json:"completed_at"`
+	Deadline        *time.Time `json:"deadline"`
 }
 
 // TaskStatus is the state machine state of a task. Transitions are enforced
