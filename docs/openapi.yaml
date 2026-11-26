@@ -1,0 +1,458 @@
+openapi: 3.0.3
+info:
+  title: Project Center API
+  version: "1.0.0"
+  description: >-
+    HTTP API for the Project Center multi-agent collaboration service.
+    All /api/v1 routes require a Bearer token. Errors use the unified envelope.
+servers:
+  - url: http://localhost:8090
+paths:
+  /health:
+    get:
+      summary: Health check
+      responses:
+        "200": { description: healthy }
+
+  /api/v1/system/info:
+    get:
+      summary: Service info
+      security:
+        - bearerAuth: []
+      responses:
+        "200": { description: ok }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/v1/projects:
+    get:
+      summary: List projects
+      security: [ { bearerAuth: [] } ]
+      responses: { "200": { $ref: "#/components/responses/Projects" } }
+    post:
+      summary: Create project
+      security: [ { bearerAuth: [] } ]
+      requestBody: { $ref: "#/components/requestBodies/ProjectInput" }
+      responses: { "201": { $ref: "#/components/responses/Project" } }
+
+  /api/v1/projects/{id}:
+    get:
+      summary: Get project
+      security: [ { bearerAuth: [] } ]
+      parameters: [ { $ref: "#/components/parameters/Id" } ]
+      responses: { "200": { $ref: "#/components/responses/Project" } }
+    put:
+      summary: Update project
+      security: [ { bearerAuth: [] } ]
+      parameters: [ { $ref: "#/components/parameters/Id" } ]
+      requestBody: { $ref: "#/components/requestBodies/ProjectUpdate" }
+      responses: { "200": { $ref: "#/components/responses/Project" } }
+    delete:
+      summary: Delete project
+      security: [ { bearerAuth: [] } ]
+      parameters: [ { $ref: "#/components/parameters/Id" } ]
+      responses: { "200": { $ref: "#/components/responses/Deleted" } }
+
+  /api/v1/projects/{id}/status:
+    get:
+      summary: Project status summary
+      security: [ { bearerAuth: [] } ]
+      parameters: [ { $ref: "#/components/parameters/Id" } ]
+      responses: { "200": { $ref: "#/components/responses/ProjectSummary" } }
+
+  /api/v1/agents:
+    get:
+      summary: List agents
+      security: [ { bearerAuth: [] } ]
+      responses: { "200": { $ref: "#/components/responses/Agents" } }
+    post:
+      summary: Register agent
+      security: [ { bearerAuth: [] } ]
+      requestBody: { $ref: "#/components/requestBodies/AgentInput" }
+      responses: { "201": { $ref: "#/components/responses/Agent" } }
+
+  /api/v1/agents/{id}:
+    get: { summary: Get agent, security: [ { bearerAuth: [] } ], parameters: [ { $ref: "#/components/parameters/Id" } ], responses: { "200": { $ref: "#/components/responses/Agent" } } }
+    put: { summary: Update agent, security: [ { bearerAuth: [] } ], parameters: [ { $ref: "#/components/parameters/Id" } ], requestBody: { $ref: "#/components/requestBodies/AgentInput" }, responses: { "200": { $ref: "#/components/responses/Agent" } } }
+
+  /api/v1/agents/{id}/heartbeat:
+    post: { summary: Agent heartbeat, security: [ { bearerAuth: [] } ], parameters: [ { $ref: "#/components/parameters/Id" } ], responses: { "200": { $ref: "#/components/responses/Deleted" } } }
+
+  /api/v1/agents/{id}/status:
+    post:
+      summary: Set agent status
+      security: [ { bearerAuth: [] } ]
+      parameters: [ { $ref: "#/components/parameters/Id" } ]
+      responses: { "200": { $ref: "#/components/responses/Deleted" } }
+
+  /api/v1/tasks:
+    get:
+      summary: List tasks
+      security: [ { bearerAuth: [] } ]
+      parameters: [ { name: project_id, in: query, schema: { type: string } } ]
+      responses: { "200": { $ref: "#/components/responses/Tasks" } }
+    post:
+      summary: Create task
+      security: [ { bearerAuth: [] } ]
+      requestBody: { $ref: "#/components/requestBodies/TaskInput" }
+      responses: { "201": { $ref: "#/components/responses/Task" } }
+
+  /api/v1/tasks/{id}:
+    get: { summary: Get task, security: [ { bearerAuth: [] } ], parameters: [ { $ref: "#/components/parameters/Id" } ], responses: { "200": { $ref: "#/components/responses/Task" } } }
+    put: { summary: Update task, security: [ { bearerAuth: [] } ], parameters: [ { $ref: "#/components/parameters/Id" } ], requestBody: { $ref: "#/components/requestBodies/TaskInput" }, responses: { "200": { $ref: "#/components/responses/Task" } } }
+
+  /api/v1/tasks/{id}/assign:
+    post:
+      summary: Assign task
+      security: [ { bearerAuth: [] } ]
+      parameters: [ { $ref: "#/components/parameters/Id" } ]
+      requestBody: { $ref: "#/components/requestBodies/IdInput" }
+      responses: { "200": { $ref: "#/components/responses/Task" } }
+
+  /api/v1/tasks/{id}/claim:
+    post:
+      summary: Claim task
+      security: [ { bearerAuth: [] } ]
+      parameters: [ { $ref: "#/components/parameters/Id" } ]
+      requestBody: { $ref: "#/components/requestBodies/IdInput" }
+      responses: { "200": { $ref: "#/components/responses/Task" } }
+
+  /api/v1/tasks/{id}/start:
+    post: { summary: Start task, security: [ { bearerAuth: [] } ], parameters: [ { $ref: "#/components/parameters/Id" } ], responses: { "200": { $ref: "#/components/responses/Task" } } }
+
+  /api/v1/tasks/{id}/progress:
+    post:
+      summary: Report progress
+      security: [ { bearerAuth: [] } ]
+      parameters: [ { $ref: "#/components/parameters/Id" } ]
+      requestBody: { $ref: "#/components/requestBodies/ProgressInput" }
+      responses: { "200": { $ref: "#/components/responses/Task" } }
+
+  /api/v1/tasks/{id}/submit:
+    post:
+      summary: Submit result
+      security: [ { bearerAuth: [] } ]
+      parameters: [ { $ref: "#/components/parameters/Id" } ]
+      requestBody: { $ref: "#/components/requestBodies/SubmitInput" }
+      responses: { "200": { $ref: "#/components/responses/Task" } }
+
+  /api/v1/tasks/{id}/approve:
+    post: { summary: Approve task, security: [ { bearerAuth: [] } ], parameters: [ { $ref: "#/components/parameters/Id" } ], responses: { "200": { $ref: "#/components/responses/Task" } } }
+
+  /api/v1/tasks/{id}/reject:
+    post: { summary: Reject task, security: [ { bearerAuth: [] } ], parameters: [ { $ref: "#/components/parameters/Id" } ], responses: { "200": { $ref: "#/components/responses/Task" } } }
+
+  /api/v1/tasks/{id}/cancel:
+    post: { summary: Cancel task, security: [ { bearerAuth: [] } ], parameters: [ { $ref: "#/components/parameters/Id" } ], responses: { "200": { $ref: "#/components/responses/Task" } } }
+
+  /api/v1/tasks/{id}/dependencies:
+    get: { summary: Task dependencies, security: [ { bearerAuth: [] } ], parameters: [ { $ref: "#/components/parameters/Id" } ], responses: { "200": { $ref: "#/components/responses/Tasks" } } }
+    post:
+      summary: Add task dependency
+      security: [ { bearerAuth: [] } ]
+      parameters: [ { $ref: "#/components/parameters/Id" } ]
+      requestBody: { $ref: "#/components/requestBodies/DependencyInput" }
+      responses: { "200": { $ref: "#/components/responses/Task" } }
+
+  /api/v1/bugs:
+    get:
+      summary: List bugs
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - { name: project_id, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string } }
+      responses: { "200": { $ref: "#/components/responses/Bugs" } }
+    post:
+      summary: Create bug
+      security: [ { bearerAuth: [] } ]
+      requestBody: { $ref: "#/components/requestBodies/BugInput" }
+      responses: { "201": { $ref: "#/components/responses/Bug" } }
+
+  /api/v1/bugs/{id}:
+    get: { summary: Get bug, security: [ { bearerAuth: [] } ], parameters: [ { $ref: "#/components/parameters/Id" } ], responses: { "200": { $ref: "#/components/responses/Bug" } } }
+    put: { summary: Update bug, security: [ { bearerAuth: [] } ], parameters: [ { $ref: "#/components/parameters/Id" } ], requestBody: { $ref: "#/components/requestBodies/BugInput" }, responses: { "200": { $ref: "#/components/responses/Bug" } } }
+
+  /api/v1/bugs/{id}/fix:
+    post: { summary: Fix bug, security: [ { bearerAuth: [] } ], parameters: [ { $ref: "#/components/parameters/Id" } ], responses: { "200": { $ref: "#/components/responses/Bug" } } }
+
+  /api/v1/bugs/{id}/verify:
+    post: { summary: Verify bug, security: [ { bearerAuth: [] } ], parameters: [ { $ref: "#/components/parameters/Id" } ], responses: { "200": { $ref: "#/components/responses/Bug" } } }
+
+  /api/v1/bugs/{id}/reopen:
+    post: { summary: Reopen bug, security: [ { bearerAuth: [] } ], parameters: [ { $ref: "#/components/parameters/Id" } ], responses: { "200": { $ref: "#/components/responses/Bug" } } }
+
+  /api/v1/messages:
+    get:
+      summary: List messages
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - { name: project_id, in: query, schema: { type: string } }
+        - { name: receiver_agent_id, in: query, schema: { type: string } }
+        - { name: task_id, in: query, schema: { type: string } }
+      responses: { "200": { $ref: "#/components/responses/Messages" } }
+    post:
+      summary: Send message
+      security: [ { bearerAuth: [] } ]
+      requestBody: { $ref: "#/components/requestBodies/MessageInput" }
+      responses: { "200": { $ref: "#/components/responses/Message" } }
+
+  /api/v1/messages/unread:
+    get:
+      summary: Unread messages
+      security: [ { bearerAuth: [] } ]
+      parameters: [ { name: receiver_agent_id, in: query, schema: { type: string } } ]
+      responses: { "200": { $ref: "#/components/responses/Messages" } }
+
+  /api/v1/messages/{id}/read:
+    post: { summary: Mark read, security: [ { bearerAuth: [] } ], parameters: [ { $ref: "#/components/parameters/Id" } ], responses: { "200": { $ref: "#/components/responses/Message" } } }
+
+  /api/v1/tests/plans:
+    get:
+      summary: List test plans
+      security: [ { bearerAuth: [] } ]
+      parameters: [ { name: project_id, in: query, schema: { type: string } } ]
+      responses: { "200": { $ref: "#/components/responses/TestPlans" } }
+    post:
+      summary: Create test plan
+      security: [ { bearerAuth: [] } ]
+      requestBody: { $ref: "#/components/requestBodies/TestPlanInput" }
+      responses: { "201": { $ref: "#/components/responses/TestPlan" } }
+
+  /api/v1/tests/reports:
+    get:
+      summary: List test reports
+      security: [ { bearerAuth: [] } ]
+      parameters: [ { name: project_id, in: query, schema: { type: string } } ]
+      responses: { "200": { $ref: "#/components/responses/TestReports" } }
+    post:
+      summary: Submit test report
+      security: [ { bearerAuth: [] } ]
+      requestBody: { $ref: "#/components/requestBodies/TestReportInput" }
+      responses: { "201": { $ref: "#/components/responses/TestReport" } }
+
+  /api/v1/tests/reports/{id}:
+    get: { summary: Get test report, security: [ { bearerAuth: [] } ], parameters: [ { $ref: "#/components/parameters/Id" } ], responses: { "200": { $ref: "#/components/responses/TestReport" } } }
+
+  /api/v1/events:
+    get:
+      summary: List events
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - { name: project_id, in: query, schema: { type: string } }
+        - { name: event_type, in: query, schema: { type: string } }
+      responses: { "200": { $ref: "#/components/responses/Events" } }
+
+  /api/v1/events/pending:
+    get: { summary: Pending events, security: [ { bearerAuth: [] } ], responses: { "200": { $ref: "#/components/responses/Events" } } }
+
+  /api/v1/events/{id}/ack:
+    post: { summary: Ack event, security: [ { bearerAuth: [] } ], parameters: [ { $ref: "#/components/parameters/Id" } ], responses: { "200": { $ref: "#/components/responses/Deleted" } } }
+
+  /api/v1/executions:
+    get:
+      summary: List executions
+      security: [ { bearerAuth: [] } ]
+      parameters: [ { name: project_id, in: query, schema: { type: string } } ]
+      responses: { "200": { $ref: "#/components/responses/Executions" } }
+    post:
+      summary: Create execution
+      security: [ { bearerAuth: [] } ]
+      requestBody: { $ref: "#/components/requestBodies/ExecutionInput" }
+      responses: { "201": { $ref: "#/components/responses/Execution" } }
+
+  /api/v1/executions/{id}:
+    get: { summary: Get execution, security: [ { bearerAuth: [] } ], parameters: [ { $ref: "#/components/parameters/Id" } ], responses: { "200": { $ref: "#/components/responses/Execution" } } }
+
+  /api/v1/executions/{id}/cancel:
+    post: { summary: Cancel execution, security: [ { bearerAuth: [] } ], parameters: [ { $ref: "#/components/parameters/Id" } ], responses: { "200": { $ref: "#/components/responses/Execution" } } }
+
+  /api/v1/executions/{id}/logs:
+    get: { summary: Execution logs, security: [ { bearerAuth: [] } ], parameters: [ { $ref: "#/components/parameters/Id" } ], responses: { "200": { $ref: "#/components/responses/ExecutionLogs" } } }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: hex
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+
+  requestBodies:
+    ProjectInput:
+      content: { application/json: { schema: { $ref: "#/components/schemas/ProjectInput" } } }
+    ProjectUpdate:
+      content: { application/json: { schema: { $ref: "#/components/schemas/ProjectUpdate" } } }
+    AgentInput:
+      content: { application/json: { schema: { $ref: "#/components/schemas/AgentInput" } } }
+    TaskInput:
+      content: { application/json: { schema: { $ref: "#/components/schemas/TaskInput" } } }
+    IdInput:
+      content: { application/json: { schema: { type: object, properties: { agent_id: { type: string } } } } }
+    ProgressInput:
+      content: { application/json: { schema: { type: object, properties: { percent: { type: integer } } } } }
+    SubmitInput:
+      content: { application/json: { schema: { $ref: "#/components/schemas/SubmitInput" } } }
+    DependencyInput:
+      content: { application/json: { schema: { type: object, properties: { depends_on_task_id: { type: string } } } } }
+    BugInput:
+      content: { application/json: { schema: { $ref: "#/components/schemas/BugInput" } } }
+    MessageInput:
+      content: { application/json: { schema: { $ref: "#/components/schemas/MessageInput" } } }
+    TestPlanInput:
+      content: { application/json: { schema: { $ref: "#/components/schemas/TestPlanInput" } } }
+    TestReportInput:
+      content: { application/json: { schema: { $ref: "#/components/schemas/TestReportInput" } } }
+    ExecutionInput:
+      content: { application/json: { schema: { $ref: "#/components/schemas/ExecutionInput" } } }
+
+  responses:
+    Unauthorized:
+      description: Unauthorized
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Projects: { description: Projects, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Project" } } } } }
+    Project: { description: Project, content: { application/json: { schema: { $ref: "#/components/schemas/Project" } } } }
+    ProjectSummary: { description: Summary, content: { application/json: { schema: { $ref: "#/components/schemas/ProjectSummary" } } } }
+    Agents: { description: Agents, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Agent" } } } } }
+    Agent: { description: Agent, content: { application/json: { schema: { $ref: "#/components/schemas/Agent" } } } }
+    Tasks: { description: Tasks, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Task" } } } } }
+    Task: { description: Task, content: { application/json: { schema: { $ref: "#/components/schemas/Task" } } } }
+    Bugs: { description: Bugs, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Bug" } } } } }
+    Bug: { description: Bug, content: { application/json: { schema: { $ref: "#/components/schemas/Bug" } } } }
+    Messages: { description: Messages, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Message" } } } } }
+    Message: { description: Message, content: { application/json: { schema: { $ref: "#/components/schemas/Message" } } } }
+    TestPlans: { description: Test plans, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TestPlan" } } } } }
+    TestPlan: { description: Test plan, content: { application/json: { schema: { $ref: "#/components/schemas/TestPlan" } } } }
+    TestReports: { description: Test reports, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TestReport" } } } } }
+    TestReport: { description: Test report, content: { application/json: { schema: { $ref: "#/components/schemas/TestReport" } } } }
+    Events: { description: Events, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Event" } } } } }
+    Executions: { description: Executions, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Execution" } } } } }
+    Execution: { description: Execution, content: { application/json: { schema: { $ref: "#/components/schemas/Execution" } } } }
+    ExecutionLogs: { description: Logs, content: { application/json: { schema: { type: object, properties: { lines: { type: array, items: { type: string } } } } } } }
+    Deleted: { description: OK, content: { application/json: { schema: { type: object } } } }
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        success: { type: boolean }
+        error: { type: object, properties: { code: { type: string }, message: { type: string } } }
+    ProjectInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        description: { type: string }
+        repository_url: { type: string }
+        repository_path: { type: string }
+        working_directory: { type: string }
+    ProjectUpdate:
+      type: object
+      properties:
+        description: { type: string }
+        repository_url: { type: string }
+        repository_path: { type: string }
+        working_directory: { type: string }
+    Project:
+      type: object
+      properties: { id: { type: string }, name: { type: string }, description: { type: string }, status: { type: string }, repository_url: { type: string }, repository_path: { type: string }, working_directory: { type: string }, created_at: { type: string }, updated_at: { type: string } }
+    ProjectSummary:
+      type: object
+      properties: { project: { $ref: "#/components/schemas/Project" }, agents: { type: integer }, tasks: { type: integer }, bugs: { type: integer }, events: { type: integer } }
+    AgentInput:
+      type: object
+      required: [name, role]
+      properties:
+        name: { type: string }
+        role: { type: string }
+        description: { type: string }
+        runtime_type: { type: string }
+        endpoint: { type: string }
+        capabilities: { type: array, items: { type: string } }
+    Agent:
+      type: object
+      properties: { id: { type: string }, name: { type: string }, role: { type: string }, description: { type: string }, runtime_type: { type: string }, endpoint: { type: string }, capabilities: { type: array, items: { type: string } }, status: { type: string }, last_seen_at: { type: string, nullable: true }, created_at: { type: string }, updated_at: { type: string } }
+    TaskInput:
+      type: object
+      required: [project_id, title, task_type]
+      properties:
+        project_id: { type: string }
+        title: { type: string }
+        description: { type: string }
+        task_type: { type: string }
+        priority: { type: string }
+        parent_task_id: { type: string }
+        deadline: { type: string }
+        created_by: { type: string }
+    Task:
+      type: object
+      properties: { id: { type: string }, project_id: { type: string }, parent_task_id: { type: string, nullable: true }, title: { type: string }, description: { type: string }, task_type: { type: string }, priority: { type: string }, status: { type: string }, assigned_agent_id: { type: string, nullable: true }, created_by: { type: string, nullable: true }, created_at: { type: string }, updated_at: { type: string }, started_at: { type: string, nullable: true }, completed_at: { type: string, nullable: true }, deadline: { type: string, nullable: true } }
+    SubmitInput:
+      type: object
+      properties:
+        summary: { type: string }
+        changed_files: { type: array, items: { type: string } }
+        git_commit: { type: string }
+        test_results: { type: array, items: { type: string } }
+        artifacts: { type: array, items: { type: string } }
+        notes: { type: string }
+    BugInput:
+      type: object
+      required: [project_id, title, severity]
+      properties:
+        project_id: { type: string }
+        task_id: { type: string }
+        title: { type: string }
+        description: { type: string }
+        severity: { type: string }
+        priority: { type: string }
+        reporter_agent_id: { type: string }
+        assigned_agent_id: { type: string }
+        reproduction_steps: { type: string }
+        expected_result: { type: string }
+        actual_result: { type: string }
+        environment: { type: string }
+    Bug:
+      type: object
+      properties: { id: { type: string }, project_id: { type: string }, task_id: { type: string, nullable: true }, title: { type: string }, description: { type: string }, severity: { type: string }, priority: { type: string }, status: { type: string }, reporter_agent_id: { type: string, nullable: true }, assigned_agent_id: { type: string, nullable: true }, reproduction_steps: { type: string }, expected_result: { type: string }, actual_result: { type: string }, environment: { type: string }, created_at: { type: string }, updated_at: { type: string }, resolved_at: { type: string, nullable: true } }
+    MessageInput:
+      type: object
+      required: [project_id, sender_agent_id, receiver_agent_id, message_type, content]
+      properties:
+        project_id: { type: string }
+        sender_agent_id: { type: string }
+        receiver_agent_id: { type: string }
+        task_id: { type: string }
+        message_type: { type: string }
+        content: { type: string }
+    Message:
+      type: object
+      properties: { id: { type: string }, project_id: { type: string }, sender_agent_id: { type: string }, receiver_agent_id: { type: string }, task_id: { type: string, nullable: true }, message_type: { type: string }, content: { type: string }, created_at: { type: string }, read_at: { type: string, nullable: true } }
+    TestPlanInput:
+      type: object
+      required: [project_id, test_type]
+      properties: { project_id: { type: string }, task_id: { type: string }, tester_agent_id: { type: string }, test_type: { type: string }, title: { type: string }, description: { type: string } }
+    TestPlan:
+      type: object
+      properties: { id: { type: string }, project_id: { type: string }, task_id: { type: string, nullable: true }, tester_agent_id: { type: string, nullable: true }, test_type: { type: string }, title: { type: string }, description: { type: string }, status: { type: string }, created_at: { type: string }, updated_at: { type: string } }
+    TestReportInput:
+      type: object
+      required: [project_id, test_type]
+      properties: { project_id: { type: string }, task_id: { type: string }, tester_agent_id: { type: string }, test_type: { type: string }, summary: { type: string }, environment: { type: string } }
+    TestReport:
+      type: object
+      properties: { id: { type: string }, project_id: { type: string }, task_id: { type: string, nullable: true }, tester_agent_id: { type: string, nullable: true }, test_type: { type: string }, status: { type: string }, summary: { type: string }, environment: { type: string }, started_at: { type: string, nullable: true }, finished_at: { type: string, nullable: true }, created_at: { type: string }, attachment_count: { type: integer } }
+    ExecutionInput:
+      type: object
+      required: [project_id, agent_id, executor_type, command]
+      properties: { project_id: { type: string }, task_id: { type: string }, agent_id: { type: string }, executor_type: { type: string }, command: { type: string }, working_directory: { type: string }, env: { type: array, items: { type: string } } }
+    Execution:
+      type: object
+      properties: { id: { type: string }, project_id: { type: string }, task_id: { type: string, nullable: true }, agent_id: { type: string }, executor_type: { type: string }, command: { type: string }, working_directory: { type: string }, env: { type: array, items: { type: string } }, status: { type: string }, started_at: { type: string, nullable: true }, finished_at: { type: string, nullable: true }, exit_code: { type: integer, nullable: true }, stdout_path: { type: string }, stderr_path: { type: string }, error_message: { type: string }, created_at: { type: string } }
+    Event:
+      type: object
+      properties: { id: { type: string }, project_id: { type: string, nullable: true }, event_type: { type: string }, aggregate_type: { type: string }, aggregate_id: { type: string, nullable: true }, payload: { type: string }, created_at: { type: string }, processed_at: { type: string, nullable: true } }
