@@ -116,7 +116,15 @@ func (s *ProjectService) SetStatus(ctx context.Context, id string, status model.
 		return err
 	}
 	return runTx(ctx, s.db, func(ctx context.Context, tx repository.DBTX) error {
-		return newProjectRepo(tx).SetStatus(ctx, id, status)
+		if err := newProjectRepo(tx).SetStatus(ctx, id, status); err != nil {
+			return err
+		}
+		eventType := "PROJECT_UPDATED"
+		if status == model.ProjectCompleted {
+			eventType = "PROJECT_COMPLETED"
+		}
+		return emitEvent(ctx, tx, &id, eventType, "PROJECT", id,
+			jsonMarshal(map[string]string{"status": string(status)}))
 	})
 }
 

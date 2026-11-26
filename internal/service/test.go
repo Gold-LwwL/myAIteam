@@ -170,6 +170,10 @@ func (s *TestService) SubmitTestReport(ctx context.Context, in SubmitTestReportI
 			if err := newTaskRepo(tx).SetCompleted(ctx, *report.TaskID); err != nil {
 				return model.TestReport{}, err
 			}
+			if err := emitEvent(ctx, tx, &in.ProjectID, "TASK_COMPLETED", "TASK", *report.TaskID,
+				jsonMarshal(map[string]string{"via": "ACCEPTANCE"})); err != nil {
+				return model.TestReport{}, err
+			}
 		}
 
 		return report, emitEvent(ctx, tx, &in.ProjectID, eventType, "TEST_REPORT", report.ID,

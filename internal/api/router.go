@@ -43,6 +43,7 @@ func NewRouter(logger *logging.Logger, deps Deps, require func(http.Handler) htt
 		ch.Get("/projects/{id}", h.GetProject)
 		ch.Put("/projects/{id}", h.UpdateProject)
 		ch.Delete("/projects/{id}", h.DeleteProject)
+		ch.Post("/projects/{id}/complete", h.CompleteProject)
 		ch.Get("/projects/{id}/status", h.GetProjectStatus)
 		ch.Get("/projects/{id}/agents", h.GetProjectAgents)
 		ch.Get("/projects/{id}/tasks", h.GetProjectTasks)

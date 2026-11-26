@@ -85,8 +85,10 @@ go run ./cmd/server --config configs/config.example.toml
 
 ## 当前进度
 
-当前处于 **Phase 3（HTTP API 完整实现）**，业务 Service 与仓库层已在 Phase 2 完成。
-详细进度见 [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md)。
+Phase 1–7 的核心功能均已实现并通过测试（基础框架、核心业务模块、HTTP API、
+MCP Server、Agent Executor、测试与质量管理、完整协作流程验收）。
+详细进度与测试报告见 [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) 和
+[docs/TEST_REPORT.md](docs/TEST_REPORT.md)。
 
 ## 开发约束
 

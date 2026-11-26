@@ -39,6 +39,7 @@
 | GET | `/api/v1/projects/{id}` | PROJECT_READ | 查询项目 |
 | PUT | `/api/v1/projects/{id}` | PROJECT_WRITE | 修改项目 |
 | DELETE | `/api/v1/projects/{id}` | PROJECT_WRITE | 删除项目 |
+| POST | `/api/v1/projects/{id}/complete` | PROJECT_WRITE | 完成项目（验收通过） |
 | GET | `/api/v1/projects/{id}/status` | PROJECT_READ | 项目状态汇总 |
 | GET | `/api/v1/projects/{id}/agents` | PROJECT_READ | 项目成员 Agent |
 | GET | `/api/v1/projects/{id}/tasks` | PROJECT_READ | 项目任务 |

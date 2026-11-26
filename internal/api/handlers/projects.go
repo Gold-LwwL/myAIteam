@@ -3,6 +3,8 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
+
+	"project-center/internal/model"
 )
 
 type createProjectRequest struct {
@@ -98,6 +100,19 @@ func (h *Handler) DeleteProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respondOK(w, map[string]string{"status": "deleted"})
+}
+
+// CompleteProject marks a project completed.
+func (h *Handler) CompleteProject(w http.ResponseWriter, r *http.Request) {
+	if !requirePerm(r, "PROJECT_WRITE") {
+		permDenied(w, "PROJECT_WRITE")
+		return
+	}
+	if err := h.Services.Projects.SetStatus(r.Context(), idParam(r, "id"), model.ProjectCompleted); err != nil {
+		writeError(w, err)
+		return
+	}
+	respondOK(w, map[string]string{"status": string(model.ProjectCompleted)})
 }
 
 // GetProjectStatus returns the aggregated project status.

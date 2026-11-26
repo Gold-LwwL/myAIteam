@@ -2,8 +2,7 @@
 
 ## 当前开发阶段
 
-- **当前阶段：Phase 7（完整协作流程测试与验收）**
-- 计划阶段：Phase 7
+- **当前阶段：Phase 1–7 核心功能已实现并测试通过；最终文档化收尾中**
 
 ## 已完成模块
 
@@ -13,11 +12,12 @@
 - Phase 4（MCP Server）：官方 Go SDK `github.com/modelcontextprotocol/go-sdk` v1.8.0；stdio（`--mcp-stdio`）与 Streamable HTTP（`/api/v1/mcp`，与 REST 共用 Bearer Token）；Project/Agent/Task/Bug/Test/Event 工具、URI 模板 Resources、Prompts；MCP 客户端集成测试（in-memory transport）。
 - Phase 5（Agent Adapter / Executor）：Executor 接口；通用进程执行器（进程组清理、超时、取消、stdout/stderr 文件捕获、退出码）；Command/Claude Code/Codex/Hermes 适配器（参数依据实际安装 CLI 的 --help 核对）；Manager（并发上限、取消、状态持久化、关闭时等待）；接入 ExecutionService 与 HTTP API；执行器测试（成功/stdout/stderr/退出码/超时/取消/持久化）。
 - Phase 6（测试与质量管理）：Review Service（必须关联 commit、DEV 不得自审通过、通过后任务进入 testing）；测试报告状态流转（pending/running/passed/failed/blocked）；失败报告可自动创建关联 Bug；Artifact 附件存储（大小限制、文件名清洗、路径穿越防护）；HTTP/MCP review 工具；附件上传/查询接口；验收（ACCEPTANCE）通过自动完成任务；相应单元/集成/MCP 测试。
+- Phase 7（完整协作流程验收）：`tests/acceptance` 使用真实 HTTP + 真实 MCP 会话跑通 PM 建项目/建任务 → DEV 领取/开发/提交 → REVIEW 审查通过 → QA 黑盒测试失败并自动建 Bug → 分配修复 → 修复并验证 → 回归通过 → ACCEPTANCE 验收通过并完成任务 → PM 完成项目，并校验事件链。新增 `POST /api/v1/projects/{id}/complete` 及 PROJECT_COMPLETED/TASK_COMPLETED(验收) 事件。
 
 ## 未完成模块
 
-- Phase 7：完整协作流程端到端验证与验收文档（进行中）。
-- 文档完善：docs/ 全套文档、测试报告、已知问题清单。
+- 最终交付文档：`docs/TEST_REPORT.md`（编写中）、已知问题清单。
+- 外部 CLI（Claude Code/Codex/Hermes）适配器已按实际安装版本 `--help` 设定参数，但尚未在真实 API 凭证下端到端执行（需凭证）。
 
 ## 当前问题
 
@@ -36,6 +36,8 @@
   - Phase 5 Executor 测试（成功/stdout/stderr/退出码/超时/取消/状态持久化）
   - 跨传输功能测试：MCP 与 HTTP 共用同一 Service Layer 的数据一致性；HTTP+MCP 混合的 PM/DEV/QA 工作流
 - 并发正确性：`go test -race ./internal/service/` 多次运行通过（单连接串行化保证不重复分配）。
+- Phase 7 验收：`go test ./tests/acceptance/` 通过完整协作流程；`go test -race` 覆盖 service/integration/mcp 亦通过。
+- `go vet ./...`：通过。覆盖率示例：api 98.6%、dto 100%、config 64.9%、database 68.1%、id 83.3%（详见 docs/TEST_REPORT.md）。
 
 ## 下一步计划
 
