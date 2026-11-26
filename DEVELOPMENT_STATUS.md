@@ -2,18 +2,18 @@
 
 ## 当前开发阶段
 
-- **当前阶段：Phase 3（HTTP API 完整实现）**
-- 计划阶段：Phase 4 → Phase 5 → Phase 6 → Phase 7
+- **当前阶段：Phase 5（Agent Adapter / Executor）**
+- 计划阶段：Phase 5 → Phase 6 → Phase 7
 
 ## 已完成模块
 
 - Phase 1（项目基础框架）：Go 项目初始化、目录结构、配置读取与校验、slog 日志、SQLite 初始化与迁移、Chi 路由、Health API、统一错误处理与响应格式、请求/恢复中间件、稳定 ID 生成。
 - Phase 2（核心业务模块）：Repository 层（project/agent/project_agents/task/task_dependencies/message/bug/event/artifact/test_plan/test_report/executions/api_tokens）、Project/Agent/Task/Message/Bug/Event/Test/Execution Service、Task 状态机、任务依赖与循环依赖检测、并发领取保证、Scheduler 基础调度、完整业务测试（含并发领取正确性测试，race 检测通过）。
 - Phase 3（HTTP API）：第 8 章全部接口（系统/项目/Agent/任务/Bug/消息/测试/事件/执行），Bearer Token 认证与权限控制，统一错误响应，集成测试（真实 HTTP 请求验证完整流程与认证）。
+- Phase 4（MCP Server）：官方 Go SDK `github.com/modelcontextprotocol/go-sdk` v1.8.0；stdio（`--mcp-stdio`）与 Streamable HTTP（`/api/v1/mcp`，与 REST 共用 Bearer Token）；Project/Agent/Task/Bug/Test/Event 工具、URI 模板 Resources、Prompts；MCP 客户端集成测试（in-memory transport）。
 
 ## 未完成模块
 
-- Phase 4：MCP Server（stdio + Streamable HTTP）、Tools/Resources/Prompts。
 - Phase 5：Agent Adapter（Executor 接口、通用进程、Claude Code/Codex/Hermes 适配、超时/取消/输出捕获）。
 - Phase 6：Review Service、Test Report 与附件管理、Bug 与测试关联、Bug 修复与重新测试流程、Acceptance 流程。
 - Phase 7：完整协作流程端到端验证与验收文档。
@@ -23,7 +23,7 @@
 
 - 无阻塞问题。
 - 本环境 Shell 沙箱禁止对 loopback 发起 TCP 连接，因此 curl 直连本机端口会超时；HTTP 功能通过真实 HTTP 请求的集成测试（httptest）在进程内验证，覆盖认证、CRUD、任务状态机、Bug、执行记录等流程。
-- MCP 官方 Go SDK 需在 Phase 4 依据官方文档确定稳定版本与接口。
+- MCP Streamable HTTP 的 Token 由 REST 中间件统一校验；stdio 模式依赖本机权限，不额外做 token 校验（本地可信）。
 
 ## 测试结果
 
@@ -32,15 +32,15 @@
   - Phase 1 单元测试（config / database / id / dto / api）
   - Phase 2 业务测试（核心流程、并发领取唯一性、状态机拒绝非法跳转）
   - Phase 3 集成测试（真实 HTTP 请求：项目/Agent/任务/Bug/事件/执行 + 认证 401/无效 Token）
+  - Phase 4 MCP 测试（MCP 客户端连接真实 MCP Server：工具发现、任务流程、Bug、资源、Prompt）
 - 并发正确性：`go test -race ./internal/service/` 多次运行通过（单连接串行化保证不重复分配）。
 
 ## 下一步计划
 
-1. 完成 Phase 4：MCP Server（stdio 与 Streamable HTTP 两种传输）、Tools/Resources/Prompts。
-2. 完成 Phase 5：Agent Adapter（Executor 接口、通用进程、Claude Code/Codex/Hermes 适配、超时/取消/输出捕获）。
-3. 完成 Phase 6：Review Service、Test Report 与附件管理、Bug 与测试关联、Bug 修复与重新测试流程、Acceptance 流程。
-4. 完成 Phase 7：完整协作流程端到端测试（HTTP + MCP）与验收文档。
-5. 完善 docs/ 全套文档、测试报告与已知问题清单。
+1. 完成 Phase 5：Agent Adapter（Executor 接口、通用进程、Claude Code/Codex/Hermes 适配、超时/取消/输出捕获）。
+2. 完成 Phase 6：Review Service、Test Report 与附件管理、Bug 与测试关联、Bug 修复与重新测试流程、Acceptance 流程。
+3. 完成 Phase 7：完整协作流程端到端测试（HTTP + MCP）与验收文档。
+4. 完善 docs/ 全套文档、测试报告与已知问题清单。
 
 ## 已知技术风险
 

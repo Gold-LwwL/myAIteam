@@ -18,11 +18,12 @@ import (
 	"time"
 
 	"project-center/internal/api"
+	"project-center/internal/api/handlers"
 	"project-center/internal/auth"
 	"project-center/internal/config"
 	"project-center/internal/database"
-	"project-center/internal/api/handlers"
 	"project-center/internal/logging"
+	"project-center/internal/mcp"
 	"project-center/internal/service"
 )
 
@@ -42,6 +43,7 @@ var defaultPermissions = []string{
 func main() {
 	configPath := flag.String("config", "", "path to the TOML configuration file")
 	issueToken := flag.Bool("issue-token", false, "issue a default permission token and exit (testing helper)")
+	mcpStdio := flag.Bool("mcp-stdio", false, "run the MCP server over stdin/stdout instead of HTTP")
 	flag.Parse()
 
 	cfg, err := config.Load(*configPath)
@@ -98,8 +100,36 @@ func main() {
 	}
 	httpHandler := handlers.NewHandler(services)
 
+	mcpServices := &mcp.Services{
+		Projects:   services.Projects,
+		Agents:     services.Agents,
+		Tasks:      services.Tasks,
+		Bugs:       services.Bugs,
+		Messages:   services.Messages,
+		Tests:      services.Tests,
+		Events:     services.Events,
+		Executions: services.Executions,
+		Scheduler:  services.Scheduler,
+	}
+	mcpServer := mcp.New(mcpServices, logger.Logger)
+
+	// stdio mode: local Agent connects over stdin/stdout.
+	if *mcpStdio || (cfg.MCP.Enabled && cfg.MCP.Stdio && !cfg.MCP.StreamableHTTP) {
+		logger.Info("mcp stdio server starting")
+		if err := mcpServer.RunStdio(context.Background()); err != nil {
+			logger.Error("mcp stdio server failed", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	var mcpHandler http.Handler
+	if cfg.MCP.Enabled && cfg.MCP.StreamableHTTP {
+		mcpHandler = mcpServer.StreamableHTTPHandler()
+	}
+
 	startedAt := time.Now()
-	handler := api.NewRouter(logger, api.Deps{Version: version, StartedAt: startedAt}, require, httpHandler)
+	handler := api.NewRouter(logger, api.Deps{Version: version, StartedAt: startedAt}, require, httpHandler, mcpHandler)
 
 	addr := cfg.Server.Host + ":" + strconv.Itoa(cfg.Server.Port)
 	listener, err := net.Listen("tcp", addr)

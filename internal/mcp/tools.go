@@ -1,0 +1,491 @@
+package mcp
+
+import (
+	"context"
+
+	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"project-center/internal/model"
+	"project-center/internal/service"
+)
+
+// ---- shared output wrappers -------------------------------------------------
+
+type projectsOut struct {
+	Projects []model.Project `json:"projects"`
+}
+
+type agentsOut struct {
+	Agents []model.Agent `json:"agents"`
+}
+
+type tasksOut struct {
+	Tasks []model.Task `json:"tasks"`
+}
+
+type dependenciesOut struct {
+	Dependencies []model.Dependency `json:"dependencies"`
+}
+
+type bugsOut struct {
+	Bugs []model.Bug `json:"bugs"`
+}
+
+type messagesOut struct {
+	Messages []model.Message `json:"messages"`
+}
+
+type eventsOut struct {
+	Events []model.Event `json:"events"`
+}
+
+type testPlansOut struct {
+	Plans []model.TestPlan `json:"plans"`
+}
+
+type testReportsOut struct {
+	Reports []model.TestReport `json:"reports"`
+}
+
+type statusOut struct {
+	Status string `json:"status"`
+}
+
+// ---- registration ----------------------------------------------------------
+
+func (s *Server) registerTools() {
+	// Project
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "create_project", Description: "创建一个项目"}, s.toolCreateProject)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "get_project", Description: "查询一个项目"}, s.toolGetProject)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "list_projects", Description: "列出所有项目"}, s.toolListProjects)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "get_project_status", Description: "查询项目状态汇总"}, s.toolGetProjectStatus)
+
+	// Agent
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "register_agent", Description: "注册一个 Agent"}, s.toolRegisterAgent)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "agent_heartbeat", Description: "Agent 心跳"}, s.toolAgentHeartbeat)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "get_agent_info", Description: "查询 Agent 信息"}, s.toolGetAgentInfo)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "get_my_tasks", Description: "查询某 Agent 的待办任务"}, s.toolGetMyTasks)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "get_my_messages", Description: "查询某 Agent 的消息"}, s.toolGetMyMessages)
+
+	// Task
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "create_task", Description: "创建任务"}, s.toolCreateTask)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "assign_task", Description: "分配任务给 Agent"}, s.toolAssignTask)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "claim_task", Description: "领取任务"}, s.toolClaimTask)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "release_task", Description: "释放任务"}, s.toolReleaseTask)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "start_task", Description: "开始任务"}, s.toolStartTask)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "report_progress", Description: "汇报任务进度"}, s.toolReportProgress)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "submit_result", Description: "提交任务结果（不等于完成）"}, s.toolSubmitResult)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "get_task", Description: "查询任务"}, s.toolGetTask)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "list_tasks", Description: "查询任务列表"}, s.toolListTasks)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "get_task_dependencies", Description: "查询任务依赖"}, s.toolGetTaskDependencies)
+
+	// Bug
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "create_bug", Description: "创建 Bug"}, s.toolCreateBug)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "get_bug", Description: "查询 Bug"}, s.toolGetBug)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "list_bugs", Description: "查询 Bug 列表"}, s.toolListBugs)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "assign_bug", Description: "分配 Bug"}, s.toolAssignBug)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "report_bug_fixed", Description: "标记 Bug 已修复"}, s.toolReportBugFixed)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "reopen_bug", Description: "重新打开 Bug"}, s.toolReopenBug)
+
+	// Test
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "create_test_plan", Description: "创建测试计划"}, s.toolCreateTestPlan)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "submit_test_report", Description: "提交测试报告"}, s.toolSubmitTestReport)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "get_test_report", Description: "查询测试报告"}, s.toolGetTestReport)
+
+	// Event
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "get_project_events", Description: "查询项目事件"}, s.toolGetProjectEvents)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "get_pending_events", Description: "查询未处理事件"}, s.toolGetPendingEvents)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "ack_event", Description: "确认事件"}, s.toolAckEvent)
+}
+
+// ---- project ----------------------------------------------------------------
+
+type createProjectInput struct {
+	Name        string `json:"name" jsonschema:"项目名称"`
+	Description string `json:"description,omitempty" jsonschema:"项目描述"`
+}
+
+func (s *Server) toolCreateProject(ctx context.Context, _ *sdkmcp.CallToolRequest, in createProjectInput) (*sdkmcp.CallToolResult, model.Project, error) {
+	project, err := s.services.Projects.Create(ctx, service.CreateProjectInput{Name: in.Name, Description: in.Description})
+	if err != nil {
+		s.logError("create_project", err)
+		return nil, model.Project{}, err
+	}
+	return nil, *project, nil
+}
+
+type idInput struct {
+	ID string `json:"id" jsonschema:"实体 ID"`
+}
+
+func (s *Server) toolGetProject(ctx context.Context, _ *sdkmcp.CallToolRequest, in idInput) (*sdkmcp.CallToolResult, model.Project, error) {
+	project, err := s.services.Projects.Get(ctx, in.ID)
+	if err != nil {
+		s.logError("get_project", err)
+		return nil, model.Project{}, err
+	}
+	return nil, *project, nil
+}
+
+type emptyInput struct{}
+
+func (s *Server) toolListProjects(ctx context.Context, _ *sdkmcp.CallToolRequest, _ emptyInput) (*sdkmcp.CallToolResult, projectsOut, error) {
+	projects, err := s.services.Projects.List(ctx)
+	if err != nil {
+		s.logError("list_projects", err)
+		return nil, projectsOut{}, err
+	}
+	return nil, projectsOut{Projects: projects}, nil
+}
+
+func (s *Server) toolGetProjectStatus(ctx context.Context, _ *sdkmcp.CallToolRequest, in idInput) (*sdkmcp.CallToolResult, statusOut, error) {
+	summary, err := s.services.Projects.Status(ctx, in.ID)
+	if err != nil {
+		s.logError("get_project_status", err)
+		return nil, statusOut{}, err
+	}
+	return nil, statusOut{Status: string(summary.Project.Status)}, nil
+}
+
+// ---- agent ------------------------------------------------------------------
+
+type registerAgentInput struct {
+	Name         string   `json:"name" jsonschema:"Agent 名称"`
+	Role         string   `json:"role" jsonschema:"角色 PM/BA/SA/DEV/CODE_REVIEW/WHITEBOX/BLACKBOX/QA/RELEASE"`
+	Description  string   `json:"description,omitempty" jsonschema:"描述"`
+	RuntimeType  string   `json:"runtime_type,omitempty" jsonschema:"运行环境类型"`
+	Endpoint     string   `json:"endpoint,omitempty" jsonschema:"接入端点"`
+	Capabilities []string `json:"capabilities,omitempty" jsonschema:"能力列表"`
+}
+
+func (s *Server) toolRegisterAgent(ctx context.Context, _ *sdkmcp.CallToolRequest, in registerAgentInput) (*sdkmcp.CallToolResult, model.Agent, error) {
+	agent, err := s.services.Agents.Create(ctx, service.RegisterAgentInput{
+		Name: in.Name, Role: in.Role, Description: in.Description,
+		RuntimeType: in.RuntimeType, Endpoint: in.Endpoint, Capabilities: in.Capabilities,
+	})
+	if err != nil {
+		s.logError("register_agent", err)
+		return nil, model.Agent{}, err
+	}
+	return nil, *agent, nil
+}
+
+func (s *Server) toolAgentHeartbeat(ctx context.Context, _ *sdkmcp.CallToolRequest, in idInput) (*sdkmcp.CallToolResult, statusOut, error) {
+	if err := s.services.Agents.Heartbeat(ctx, in.ID); err != nil {
+		s.logError("agent_heartbeat", err)
+		return nil, statusOut{}, err
+	}
+	return nil, statusOut{Status: "heartbeat_received"}, nil
+}
+
+func (s *Server) toolGetAgentInfo(ctx context.Context, _ *sdkmcp.CallToolRequest, in idInput) (*sdkmcp.CallToolResult, model.Agent, error) {
+	agent, err := s.services.Agents.Get(ctx, in.ID)
+	if err != nil {
+		s.logError("get_agent_info", err)
+		return nil, model.Agent{}, err
+	}
+	return nil, *agent, nil
+}
+
+func (s *Server) toolGetMyTasks(ctx context.Context, _ *sdkmcp.CallToolRequest, in idInput) (*sdkmcp.CallToolResult, tasksOut, error) {
+	tasks, err := s.services.Tasks.ListByAgent(ctx, in.ID)
+	if err != nil {
+		s.logError("get_my_tasks", err)
+		return nil, tasksOut{}, err
+	}
+	return nil, tasksOut{Tasks: tasks}, nil
+}
+
+func (s *Server) toolGetMyMessages(ctx context.Context, _ *sdkmcp.CallToolRequest, in idInput) (*sdkmcp.CallToolResult, messagesOut, error) {
+	msgs, err := s.services.Messages.List(ctx, nil, &in.ID, nil)
+	if err != nil {
+		s.logError("get_my_messages", err)
+		return nil, messagesOut{}, err
+	}
+	return nil, messagesOut{Messages: msgs}, nil
+}
+
+// ---- task -------------------------------------------------------------------
+
+type createTaskInput struct {
+	ProjectID string `json:"project_id" jsonschema:"所属项目 ID"`
+	Title     string `json:"title" jsonschema:"任务标题"`
+	TaskType  string `json:"task_type" jsonschema:"任务类型 DEVELOPMENT/REQUIREMENT/..."`
+	Priority  string `json:"priority,omitempty" jsonschema:"优先级 low/normal/high/critical"`
+}
+
+func (s *Server) toolCreateTask(ctx context.Context, _ *sdkmcp.CallToolRequest, in createTaskInput) (*sdkmcp.CallToolResult, model.Task, error) {
+	task, err := s.services.Tasks.Create(ctx, service.CreateTaskInput{ProjectID: in.ProjectID, Title: in.Title, TaskType: in.TaskType, Priority: in.Priority})
+	if err != nil {
+		s.logError("create_task", err)
+		return nil, model.Task{}, err
+	}
+	return nil, *task, nil
+}
+
+type taskAgentInput struct {
+	TaskID  string `json:"task_id" jsonschema:"任务 ID"`
+	AgentID string `json:"agent_id" jsonschema:"Agent ID"`
+}
+
+func (s *Server) toolAssignTask(ctx context.Context, _ *sdkmcp.CallToolRequest, in taskAgentInput) (*sdkmcp.CallToolResult, model.Task, error) {
+	task, err := s.services.Tasks.Assign(ctx, in.TaskID, in.AgentID)
+	if err != nil {
+		s.logError("assign_task", err)
+		return nil, model.Task{}, err
+	}
+	return nil, *task, nil
+}
+
+func (s *Server) toolClaimTask(ctx context.Context, _ *sdkmcp.CallToolRequest, in taskAgentInput) (*sdkmcp.CallToolResult, model.Task, error) {
+	task, err := s.services.Tasks.Claim(ctx, in.TaskID, in.AgentID)
+	if err != nil {
+		s.logError("claim_task", err)
+		return nil, model.Task{}, err
+	}
+	return nil, *task, nil
+}
+
+func (s *Server) toolReleaseTask(ctx context.Context, _ *sdkmcp.CallToolRequest, in idInput) (*sdkmcp.CallToolResult, model.Task, error) {
+	task, err := s.services.Tasks.Release(ctx, in.ID)
+	if err != nil {
+		s.logError("release_task", err)
+		return nil, model.Task{}, err
+	}
+	return nil, *task, nil
+}
+
+func (s *Server) toolStartTask(ctx context.Context, _ *sdkmcp.CallToolRequest, in idInput) (*sdkmcp.CallToolResult, model.Task, error) {
+	task, err := s.services.Tasks.Start(ctx, in.ID)
+	if err != nil {
+		s.logError("start_task", err)
+		return nil, model.Task{}, err
+	}
+	return nil, *task, nil
+}
+
+type progressInput struct {
+	TaskID  string `json:"task_id" jsonschema:"任务 ID"`
+	Percent int    `json:"percent" jsonschema:"进度百分比 0-100"`
+}
+
+func (s *Server) toolReportProgress(ctx context.Context, _ *sdkmcp.CallToolRequest, in progressInput) (*sdkmcp.CallToolResult, model.Task, error) {
+	task, err := s.services.Tasks.Progress(ctx, in.TaskID, in.Percent)
+	if err != nil {
+		s.logError("report_progress", err)
+		return nil, model.Task{}, err
+	}
+	return nil, *task, nil
+}
+
+type submitResultInput struct {
+	TaskID       string   `json:"task_id" jsonschema:"任务 ID"`
+	Summary      string   `json:"summary" jsonschema:"结果摘要"`
+	ChangedFiles []string `json:"changed_files,omitempty" jsonschema:"变更文件"`
+	GitCommit    string   `json:"git_commit,omitempty" jsonschema:"Git commit"`
+	TestResults  []string `json:"test_results,omitempty" jsonschema:"测试结果"`
+	Artifacts    []string `json:"artifacts,omitempty" jsonschema:"产物"`
+	Notes        string   `json:"notes,omitempty" jsonschema:"备注"`
+}
+
+func (s *Server) toolSubmitResult(ctx context.Context, _ *sdkmcp.CallToolRequest, in submitResultInput) (*sdkmcp.CallToolResult, model.Task, error) {
+	result := service.SubmitResultInput{
+		Summary: in.Summary, ChangedFiles: in.ChangedFiles, GitCommit: in.GitCommit,
+		TestResults: in.TestResults, Artifacts: in.Artifacts, Notes: in.Notes,
+	}
+	task, err := s.services.Tasks.Submit(ctx, in.TaskID, result)
+	if err != nil {
+		s.logError("submit_result", err)
+		return nil, model.Task{}, err
+	}
+	return nil, *task, nil
+}
+
+func (s *Server) toolGetTask(ctx context.Context, _ *sdkmcp.CallToolRequest, in idInput) (*sdkmcp.CallToolResult, model.Task, error) {
+	task, err := s.services.Tasks.Get(ctx, in.ID)
+	if err != nil {
+		s.logError("get_task", err)
+		return nil, model.Task{}, err
+	}
+	return nil, *task, nil
+}
+
+type listTasksInput struct {
+	ProjectID string `json:"project_id,omitempty" jsonschema:"可选项目 ID"`
+}
+
+func (s *Server) toolListTasks(ctx context.Context, _ *sdkmcp.CallToolRequest, in listTasksInput) (*sdkmcp.CallToolResult, tasksOut, error) {
+	var tasks []model.Task
+	var err error
+	if in.ProjectID == "" {
+		tasks, err = s.services.Tasks.ListAll(ctx)
+	} else {
+		tasks, err = s.services.Tasks.ListByProject(ctx, in.ProjectID)
+	}
+	if err != nil {
+		s.logError("list_tasks", err)
+		return nil, tasksOut{}, err
+	}
+	return nil, tasksOut{Tasks: tasks}, nil
+}
+
+func (s *Server) toolGetTaskDependencies(ctx context.Context, _ *sdkmcp.CallToolRequest, in idInput) (*sdkmcp.CallToolResult, dependenciesOut, error) {
+	deps, err := s.services.Tasks.ListDependencies(ctx, in.ID)
+	if err != nil {
+		s.logError("get_task_dependencies", err)
+		return nil, dependenciesOut{}, err
+	}
+	return nil, dependenciesOut{Dependencies: deps}, nil
+}
+
+// ---- bug --------------------------------------------------------------------
+
+type createBugInput struct {
+	ProjectID string `json:"project_id" jsonschema:"所属项目 ID"`
+	Title     string `json:"title" jsonschema:"Bug 标题"`
+	Severity  string `json:"severity" jsonschema:"严重程度 blocker/critical/major/minor/trivial"`
+	Priority  string `json:"priority,omitempty" jsonschema:"优先级"`
+}
+
+func (s *Server) toolCreateBug(ctx context.Context, _ *sdkmcp.CallToolRequest, in createBugInput) (*sdkmcp.CallToolResult, model.Bug, error) {
+	bug, err := s.services.Bugs.Create(ctx, service.CreateBugInput{
+		ProjectID: in.ProjectID, Title: in.Title, Severity: in.Severity, Priority: in.Priority,
+	})
+	if err != nil {
+		s.logError("create_bug", err)
+		return nil, model.Bug{}, err
+	}
+	return nil, *bug, nil
+}
+
+func (s *Server) toolGetBug(ctx context.Context, _ *sdkmcp.CallToolRequest, in idInput) (*sdkmcp.CallToolResult, model.Bug, error) {
+	bug, err := s.services.Bugs.Get(ctx, in.ID)
+	if err != nil {
+		s.logError("get_bug", err)
+		return nil, model.Bug{}, err
+	}
+	return nil, *bug, nil
+}
+
+type listBugsInput struct {
+	ProjectID string `json:"project_id,omitempty" jsonschema:"可选项目 ID"`
+	Status    string `json:"status,omitempty" jsonschema:"可选状态"`
+}
+
+func (s *Server) toolListBugs(ctx context.Context, _ *sdkmcp.CallToolRequest, in listBugsInput) (*sdkmcp.CallToolResult, bugsOut, error) {
+	var projectPtr *string
+	if in.ProjectID != "" {
+		projectPtr = &in.ProjectID
+	}
+	bugs, err := s.services.Bugs.List(ctx, projectPtr, in.Status)
+	if err != nil {
+		s.logError("list_bugs", err)
+		return nil, bugsOut{}, err
+	}
+	return nil, bugsOut{Bugs: bugs}, nil
+}
+
+type bugAgentInput struct {
+	BugID   string `json:"bug_id" jsonschema:"Bug ID"`
+	AgentID string `json:"agent_id" jsonschema:"Agent ID"`
+}
+
+func (s *Server) toolAssignBug(ctx context.Context, _ *sdkmcp.CallToolRequest, in bugAgentInput) (*sdkmcp.CallToolResult, model.Bug, error) {
+	bug, err := s.services.Bugs.Assign(ctx, in.BugID, in.AgentID)
+	if err != nil {
+		s.logError("assign_bug", err)
+		return nil, model.Bug{}, err
+	}
+	return nil, *bug, nil
+}
+
+func (s *Server) toolReportBugFixed(ctx context.Context, _ *sdkmcp.CallToolRequest, in idInput) (*sdkmcp.CallToolResult, model.Bug, error) {
+	bug, err := s.services.Bugs.Fix(ctx, in.ID)
+	if err != nil {
+		s.logError("report_bug_fixed", err)
+		return nil, model.Bug{}, err
+	}
+	return nil, *bug, nil
+}
+
+func (s *Server) toolReopenBug(ctx context.Context, _ *sdkmcp.CallToolRequest, in idInput) (*sdkmcp.CallToolResult, model.Bug, error) {
+	bug, err := s.services.Bugs.Reopen(ctx, in.ID)
+	if err != nil {
+		s.logError("reopen_bug", err)
+		return nil, model.Bug{}, err
+	}
+	return nil, *bug, nil
+}
+
+// ---- test -------------------------------------------------------------------
+
+type createTestPlanInput struct {
+	ProjectID string `json:"project_id" jsonschema:"项目 ID"`
+	TestType  string `json:"test_type" jsonschema:"UNIT/INTEGRATION/WHITEBOX/BLACKBOX/REGRESSION/ACCEPTANCE"`
+	Title     string `json:"title,omitempty" jsonschema:"测试计划标题"`
+}
+
+func (s *Server) toolCreateTestPlan(ctx context.Context, _ *sdkmcp.CallToolRequest, in createTestPlanInput) (*sdkmcp.CallToolResult, model.TestPlan, error) {
+	plan, err := s.services.Tests.CreatePlan(ctx, service.CreateTestPlanInput{ProjectID: in.ProjectID, TestType: in.TestType, Title: in.Title})
+	if err != nil {
+		s.logError("create_test_plan", err)
+		return nil, model.TestPlan{}, err
+	}
+	return nil, *plan, nil
+}
+
+type submitTestReportInput struct {
+	ProjectID string `json:"project_id" jsonschema:"项目 ID"`
+	TestType  string `json:"test_type" jsonschema:"测试类型"`
+	Summary   string `json:"summary,omitempty" jsonschema:"测试总结"`
+}
+
+func (s *Server) toolSubmitTestReport(ctx context.Context, _ *sdkmcp.CallToolRequest, in submitTestReportInput) (*sdkmcp.CallToolResult, model.TestReport, error) {
+	report, err := s.services.Tests.SubmitTestReport(ctx, service.SubmitTestReportInput{ProjectID: in.ProjectID, TestType: in.TestType, Summary: in.Summary})
+	if err != nil {
+		s.logError("submit_test_report", err)
+		return nil, model.TestReport{}, err
+	}
+	return nil, *report, nil
+}
+
+func (s *Server) toolGetTestReport(ctx context.Context, _ *sdkmcp.CallToolRequest, in idInput) (*sdkmcp.CallToolResult, model.TestReport, error) {
+	report, err := s.services.Tests.GetReport(ctx, in.ID)
+	if err != nil {
+		s.logError("get_test_report", err)
+		return nil, model.TestReport{}, err
+	}
+	return nil, *report, nil
+}
+
+// ---- event ------------------------------------------------------------------
+
+type projectEventsInput struct {
+	ProjectID string `json:"project_id" jsonschema:"项目 ID"`
+}
+
+func (s *Server) toolGetProjectEvents(ctx context.Context, _ *sdkmcp.CallToolRequest, in projectEventsInput) (*sdkmcp.CallToolResult, eventsOut, error) {
+	events, err := s.services.Events.List(ctx, &in.ProjectID, "")
+	if err != nil {
+		s.logError("get_project_events", err)
+		return nil, eventsOut{}, err
+	}
+	return nil, eventsOut{Events: events}, nil
+}
+
+func (s *Server) toolGetPendingEvents(ctx context.Context, _ *sdkmcp.CallToolRequest, _ emptyInput) (*sdkmcp.CallToolResult, eventsOut, error) {
+	events, err := s.services.Events.Pending(ctx)
+	if err != nil {
+		s.logError("get_pending_events", err)
+		return nil, eventsOut{}, err
+	}
+	return nil, eventsOut{Events: events}, nil
+}
+
+func (s *Server) toolAckEvent(ctx context.Context, _ *sdkmcp.CallToolRequest, in idInput) (*sdkmcp.CallToolResult, statusOut, error) {
+	if err := s.services.Events.Ack(ctx, in.ID); err != nil {
+		s.logError("ack_event", err)
+		return nil, statusOut{}, err
+	}
+	return nil, statusOut{Status: "acknowledged"}, nil
+}

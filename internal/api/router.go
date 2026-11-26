@@ -21,7 +21,7 @@ type Deps struct {
 // NewRouter builds the HTTP handler: public health endpoints plus the
 // /api/v1 endpoints. All /api/v1 routes require the bearer token and (for the
 // routes marked) the required permission.
-func NewRouter(logger *logging.Logger, deps Deps, require func(http.Handler) http.Handler, h *handlers.Handler) http.Handler {
+func NewRouter(logger *logging.Logger, deps Deps, require func(http.Handler) http.Handler, h *handlers.Handler, mcpHandler http.Handler) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.Recovery(logger))
 	r.Use(middleware.RequestLogger(logger))
@@ -103,6 +103,12 @@ func NewRouter(logger *logging.Logger, deps Deps, require func(http.Handler) htt
 		ch.Get("/executions/{id}", h.GetExecution)
 		ch.Post("/executions/{id}/cancel", h.CancelExecution)
 		ch.Get("/executions/{id}/logs", h.GetExecutionLogs)
+
+		// MCP Streamable HTTP transport, protected by the same bearer-token
+		// authentication and permissions as the REST API.
+		if mcpHandler != nil {
+			ch.Mount("/mcp", mcpHandler)
+		}
 	})
 
 	return r

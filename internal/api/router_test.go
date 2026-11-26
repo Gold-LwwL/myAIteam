@@ -7,12 +7,15 @@ import (
 	"testing"
 	"time"
 
+	"project-center/internal/api/handlers"
 	"project-center/internal/logging"
 )
 
 func newTestRouter(t *testing.T) http.Handler {
 	t.Helper()
-	return NewRouter(logging.New("info", "json"), Deps{Version: "test", StartedAt: time.Now()})
+	require := func(next http.Handler) http.Handler { return next }
+	h := &handlers.Handler{Services: &handlers.Services{}}
+	return NewRouter(logging.New("info", "json"), Deps{Version: "test", StartedAt: time.Now()}, require, h, nil)
 }
 
 func TestHealthEndpoint(t *testing.T) {
