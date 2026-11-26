@@ -1,0 +1,32 @@
+# Build and runtime artifacts.
+/bin/
+
+# Local runtime data.
+/data/
+/logs/
+/storage/
+/projects/
+
+# SQLite files (including WAL/SHM sidecars).
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+
+# Secrets: API tokens are never committed.
+*.token
+project-center-tokens.json
+.env
+
+# runtime data
+/data/
+/logs/
+/storage/
+/projects/
+/bin/
+
+# SQLite files (including WAL/SHM sidecars).
+*.db
+*.db-wal
+*.db-shm
+*.db-journal

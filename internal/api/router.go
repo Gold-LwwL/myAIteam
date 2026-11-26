@@ -1,0 +1,109 @@
+// Package api wires the HTTP routes and middleware for Project Center.
+package api
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"project-center/internal/api/handlers"
+	"project-center/internal/api/middleware"
+	"project-center/internal/logging"
+)
+
+// Deps carries fixed values handed to the Phase 1/3 handlers.
+type Deps struct {
+	Version   string
+	StartedAt time.Time
+}
+
+// NewRouter builds the HTTP handler: public health endpoints plus the
+// /api/v1 endpoints. All /api/v1 routes require the bearer token and (for the
+// routes marked) the required permission.
+func NewRouter(logger *logging.Logger, deps Deps, require func(http.Handler) http.Handler, h *handlers.Handler) http.Handler {
+	r := chi.NewRouter()
+	r.Use(middleware.Recovery(logger))
+	r.Use(middleware.RequestLogger(logger))
+
+	health := handlers.HealthHandler{Version: deps.Version, StartedAt: deps.StartedAt}
+	r.Get("/health", http.HandlerFunc(health.ServeHTTP))
+	r.Get("/healthz", http.HandlerFunc(health.ServeHTTP))
+
+	system := handlers.SystemHandler{Version: deps.Version, StartedAt: deps.StartedAt}
+
+	r.Route("/api/v1", func(ch chi.Router) {
+		ch.Use(require)
+
+		ch.Get("/system/info", http.HandlerFunc(system.ServeHTTP))
+		ch.Get("/system/status", http.HandlerFunc(system.ServeHTTP))
+
+		ch.Post("/projects", h.CreateProject)
+		ch.Get("/projects", h.ListProjects)
+		ch.Get("/projects/{id}", h.GetProject)
+		ch.Put("/projects/{id}", h.UpdateProject)
+		ch.Delete("/projects/{id}", h.DeleteProject)
+		ch.Get("/projects/{id}/status", h.GetProjectStatus)
+		ch.Get("/projects/{id}/agents", h.GetProjectAgents)
+		ch.Get("/projects/{id}/tasks", h.GetProjectTasks)
+		ch.Get("/projects/{id}/bugs", h.GetProjectBugs)
+		ch.Get("/projects/{id}/events", h.GetProjectEvents)
+
+		ch.Post("/agents", h.CreateAgent)
+		ch.Get("/agents", h.ListAgents)
+		ch.Get("/agents/{id}", h.GetAgent)
+		ch.Put("/agents/{id}", h.UpdateAgent)
+		ch.Post("/agents/{id}/heartbeat", h.HeartbeatAgent)
+		ch.Post("/agents/{id}/status", h.SetAgentStatus)
+		ch.Get("/agents/{id}/tasks", h.GetAgentTasks)
+		ch.Get("/agents/{id}/messages", h.GetAgentMessages)
+
+		ch.Post("/tasks", h.CreateTask)
+		ch.Get("/tasks", h.ListTasks)
+		ch.Get("/tasks/{id}", h.GetTask)
+		ch.Put("/tasks/{id}", h.UpdateTask)
+		ch.Post("/tasks/{id}/assign", h.AssignTask)
+		ch.Post("/tasks/{id}/claim", h.ClaimTask)
+		ch.Post("/tasks/{id}/release", h.ReleaseTask)
+		ch.Post("/tasks/{id}/start", h.StartTask)
+		ch.Post("/tasks/{id}/progress", h.ProgressTask)
+		ch.Post("/tasks/{id}/submit", h.SubmitTask)
+		ch.Post("/tasks/{id}/approve", h.ApproveTask)
+		ch.Post("/tasks/{id}/reject", h.RejectTask)
+		ch.Post("/tasks/{id}/cancel", h.CancelTask)
+		ch.Get("/tasks/{id}/dependencies", h.GetTaskDependencies)
+		ch.Post("/tasks/{id}/dependencies", h.AddTaskDependency)
+
+		ch.Post("/bugs", h.CreateBug)
+		ch.Get("/bugs", h.ListBugs)
+		ch.Get("/bugs/{id}", h.GetBug)
+		ch.Put("/bugs/{id}", h.UpdateBug)
+		ch.Post("/bugs/{id}/assign", h.AssignBug)
+		ch.Post("/bugs/{id}/fix", h.FixBug)
+		ch.Post("/bugs/{id}/verify", h.VerifyBug)
+		ch.Post("/bugs/{id}/reopen", h.ReopenBug)
+
+		ch.Post("/messages", h.SendMessage)
+		ch.Get("/messages", h.ListMessages)
+		ch.Get("/messages/unread", h.UnreadMessages)
+		ch.Post("/messages/{id}/read", h.MarkRead)
+
+		ch.Post("/tests/plans", h.CreateTestPlan)
+		ch.Get("/tests/plans", h.ListTestPlans)
+		ch.Post("/tests/reports", h.SubmitTestReport)
+		ch.Get("/tests/reports", h.ListTestReports)
+		ch.Get("/tests/reports/{id}", h.GetTestReport)
+
+		ch.Get("/events", h.ListEvents)
+		ch.Get("/events/pending", h.PendingEvents)
+		ch.Post("/events/{id}/ack", h.AckEvent)
+
+		ch.Post("/executions", h.CreateExecution)
+		ch.Get("/executions", h.ListExecutions)
+		ch.Get("/executions/{id}", h.GetExecution)
+		ch.Post("/executions/{id}/cancel", h.CancelExecution)
+		ch.Get("/executions/{id}/logs", h.GetExecutionLogs)
+	})
+
+	return r
+}
