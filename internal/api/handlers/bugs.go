@@ -68,7 +68,8 @@ func (h *Handler) ListBugs(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	respondOK(w, bugs)
+	limit, offset := pageParams(r)
+	respondOK(w, paginate(bugs, limit, offset))
 }
 
 // GetBug returns a bug by id.

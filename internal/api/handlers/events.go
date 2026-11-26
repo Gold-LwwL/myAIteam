@@ -21,7 +21,8 @@ func (h *Handler) ListEvents(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	respondOK(w, events)
+	limit, offset := pageParams(r)
+	respondOK(w, paginate(events, limit, offset))
 }
 
 // PendingEvents returns events not yet acknowledged.

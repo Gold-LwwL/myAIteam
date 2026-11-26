@@ -15,8 +15,9 @@ import (
 
 // Services bundles the business services exposed over MCP.
 type Services struct {
-	Projects   *service.ProjectService
-	Agents     *service.AgentService
+	Projects     *service.ProjectService
+	Requirements *service.RequirementService
+	Agents       *service.AgentService
 	Tasks      *service.TaskService
 	Bugs       *service.BugService
 	Messages   *service.MessageService

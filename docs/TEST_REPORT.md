@@ -101,6 +101,12 @@ PM 完成项目，最终校验事件链（PROJECT_CREATED/PROJECT_COMPLETED、TA
 - 修复授权缺陷：中间件原先要求“具备全部默认权限”，导致窄权限 Token 被误拒；改为
   中间件仅认证，具体权限由 Handler 的 `requirePerm` 校验。
 
+### 3.12 增强功能
+- 系统状态：`/api/v1/system/status` 返回数据库健康与各表计数（集成测试断言 `database=ok`、`counts.tasks` 存在）。
+- 调度 API：`GET /scheduler/ready` 返回 3 个就绪任务；`POST /scheduler/auto-assign` 成功分配 1 个（状态 assigned）。
+- 分页：`GET /tasks?limit=2` 返回 2 条。
+- MCP 需求工具：create_requirement / get_requirement / list_requirements（MCP 客户端测试通过）。
+
 ## 4. 实际运行验证
 - 服务二进制构建成功；`--issue-token` 正常签发 64 位 Token 并持久化（仅存 SHA-256 哈希）。
 - 服务启动日志确认：config loaded → database migrated → server started。

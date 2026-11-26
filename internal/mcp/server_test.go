@@ -27,7 +27,8 @@ func newTestStack(t *testing.T) (*sdkmcp.ClientSession, *Services) {
 	}
 
 	services := &Services{
-		Projects:   service.NewProjectService(db),
+		Projects:     service.NewProjectService(db),
+		Requirements: service.NewRequirementService(db),
 		Agents:     service.NewAgentService(db),
 		Tasks:      service.NewTaskService(db),
 		Bugs:       service.NewBugService(db),
@@ -234,4 +235,35 @@ func TestMCPReviewTools(t *testing.T) {
 	if fetched.ID != review.ID || fetched.Status != "approved" {
 		t.Fatalf("get_review = %+v, want %+v", fetched, review)
 	}
+}
+
+func TestMCPRequirementTools(t *testing.T) {
+	ctx := context.Background()
+	cs, _ := newTestStack(t)
+
+	project := call[projectView](t, ctx, cs, "create_project", map[string]any{"name": "ReqProj"})
+	created := call[requirementView](t, ctx, cs, "create_requirement", map[string]any{
+		"project_id": project.ID, "title": "login", "priority": "high",
+	})
+	if created.ID == "" || created.Status != "draft" {
+		t.Fatalf("create_requirement = %+v", created)
+	}
+	got := call[requirementView](t, ctx, cs, "get_requirement", map[string]any{"id": created.ID})
+	if got.ID != created.ID || got.Title != "login" {
+		t.Fatalf("get_requirement = %+v", got)
+	}
+	list := call[requirementsOutView](t, ctx, cs, "list_requirements", map[string]any{"project_id": project.ID})
+	if len(list.Requirements) != 1 {
+		t.Fatalf("list_requirements = %+v", list)
+	}
+}
+
+type requirementView struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Status string `json:"status"`
+}
+
+type requirementsOutView struct {
+	Requirements []requirementView `json:"requirements"`
 }

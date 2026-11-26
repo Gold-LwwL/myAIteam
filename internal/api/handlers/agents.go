@@ -54,7 +54,8 @@ func (h *Handler) ListAgents(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	respondOK(w, agents)
+	limit, offset := pageParams(r)
+	respondOK(w, paginate(agents, limit, offset))
 }
 
 // GetAgent returns an agent by id.

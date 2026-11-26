@@ -28,7 +28,16 @@
 | GET | `/health` | 健康检查（公开） |
 | GET | `/healthz` | 健康检查别名（公开） |
 | GET | `/api/v1/system/info` | 服务信息 |
-| GET | `/api/v1/system/status` | 服务运行状态 |
+| GET | `/api/v1/system/status` | 服务运行状态，含 `database`（ok/unavailable）与 `counts`（各表数量） |
+
+列表接口支持可选分页：`?limit=&offset=`（limit 上限 500）。适用于 `/projects`、`/agents`、`/tasks`、`/bugs`、`/events` 等。
+
+## 调度接口
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| GET | `/api/v1/scheduler/ready?project_id=` | TASK_READ | 查询依赖已满足的可执行任务 |
+| POST | `/api/v1/scheduler/auto-assign` | TASK_ASSIGN | 自动分配一个就绪任务给候选 Agent（body：`project_id`、`agent_ids`、`role`） |
 
 ## 项目接口
 

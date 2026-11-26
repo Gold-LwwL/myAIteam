@@ -132,13 +132,15 @@ func main() {
 		Events:     service.NewEventService(db),
 		Executions: executionService,
 		Scheduler:  service.NewSchedulerService(db),
+		System:     service.NewSystemService(db),
 		Tokens:     tokenService,
 	}
 	httpHandler := handlers.NewHandler(services)
 
 	mcpServices := &mcp.Services{
-		Projects:   services.Projects,
-		Agents:     services.Agents,
+		Projects:     services.Projects,
+		Requirements: services.Requirements,
+		Agents:       services.Agents,
 		Tasks:      services.Tasks,
 		Bugs:       services.Bugs,
 		Messages:   services.Messages,

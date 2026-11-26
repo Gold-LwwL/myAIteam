@@ -48,6 +48,7 @@ func newArtifactRepo(tx repository.DBTX) *repository.ArtifactRepo { return repos
 func newExecutionRepo(tx repository.DBTX) *repository.ExecutionRepo { return repository.NewExecutionRepo(tx) }
 func newReviewRepo(tx repository.DBTX) *repository.ReviewRepo { return repository.NewReviewRepo(tx) }
 func newRequirementRepo(tx repository.DBTX) *repository.RequirementRepo { return repository.NewRequirementRepo(tx) }
+func newSystemRepo(tx repository.DBTX) *repository.SystemRepo { return repository.NewSystemRepo(tx) }
 
 // jsonMarshal renders a value into a JSON payload string, or "" on failure.
 func jsonMarshal(v any) string {

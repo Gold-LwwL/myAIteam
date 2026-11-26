@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"project-center/internal/api/dto"
+	"project-center/internal/service"
 )
 
 // HealthHandler serves the public health endpoint.
@@ -28,17 +29,24 @@ func (h HealthHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 type SystemHandler struct {
 	Version   string
 	StartedAt time.Time
+	System    *service.SystemService
 }
 
-// ServeHTTP returns service running status as JSON.
+// ServeHTTP returns service running status, database health and counts.
 func (h SystemHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	uptime := time.Since(h.StartedAt).Round(time.Second)
-	dto.WriteJSON(w, http.StatusOK, map[string]any{
-		"status":       "ok",
-		"service":      "project-center",
-		"version":      h.Version,
-		"started_at":   h.StartedAt.UTC().Format(time.RFC3339Nano),
-		"uptime":       uptime.String(),
-		"server_addr":  r.Header.Get("X-Forwarded-Addr"),
-	})
+	body := map[string]any{
+		"status":      "ok",
+		"service":     "project-center",
+		"version":     h.Version,
+		"started_at":  h.StartedAt.UTC().Format(time.RFC3339Nano),
+		"uptime":      uptime.String(),
+		"server_addr": r.Header.Get("X-Forwarded-Addr"),
+	}
+	if h.System != nil {
+		status := h.System.Status(r.Context())
+		body["database"] = status.Database
+		body["counts"] = status.Counts
+	}
+	dto.WriteJSON(w, http.StatusOK, body)
 }

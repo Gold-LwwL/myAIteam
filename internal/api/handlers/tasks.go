@@ -89,7 +89,8 @@ func (h *Handler) ListTasks(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	respondOK(w, tasks)
+	limit, offset := pageParams(r)
+	respondOK(w, paginate(tasks, limit, offset))
 }
 
 // GetTask returns a task by id.

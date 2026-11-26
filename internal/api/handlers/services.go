@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"project-center/internal/auth"
@@ -238,6 +239,7 @@ type Services struct {
 	Events     *service.EventService
 	Executions *service.ExecutionService
 	Scheduler  *service.SchedulerService
+	System     *service.SystemService
 	Tokens     *auth.TokenService
 }
 
@@ -312,6 +314,39 @@ func strPtr(s string) *string {
 		return nil
 	}
 	return &s
+}
+
+// pageParams reads optional limit/offset query parameters. limit<=0 means
+// "no limit"; values are clamped so a client cannot request unbounded pages.
+func pageParams(r *http.Request) (limit, offset int) {
+	q := r.URL.Query()
+	limit, _ = strconv.Atoi(q.Get("limit"))
+	offset, _ = strconv.Atoi(q.Get("offset"))
+	if limit < 0 {
+		limit = 0
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	return limit, offset
+}
+
+// paginate applies offset/limit to an in-memory slice.
+func paginate[T any](items []T, limit, offset int) []T {
+	if items == nil {
+		items = []T{}
+	}
+	if offset >= len(items) {
+		return []T{}
+	}
+	items = items[offset:]
+	if limit > 0 && limit < len(items) {
+		items = items[:limit]
+	}
+	return items
 }
 
 // queryStringPtr returns a pointer to a query parameter value, or nil when the

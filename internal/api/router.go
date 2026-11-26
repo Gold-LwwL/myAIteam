@@ -30,7 +30,7 @@ func NewRouter(logger *logging.Logger, deps Deps, require func(http.Handler) htt
 	r.Get("/health", http.HandlerFunc(health.ServeHTTP))
 	r.Get("/healthz", http.HandlerFunc(health.ServeHTTP))
 
-	system := handlers.SystemHandler{Version: deps.Version, StartedAt: deps.StartedAt}
+	system := handlers.SystemHandler{Version: deps.Version, StartedAt: deps.StartedAt, System: h.Services.System}
 
 	r.Route("/api/v1", func(ch chi.Router) {
 		ch.Use(require)
@@ -84,6 +84,9 @@ func NewRouter(logger *logging.Logger, deps Deps, require func(http.Handler) htt
 		ch.Post("/tasks/{id}/cancel", h.CancelTask)
 		ch.Get("/tasks/{id}/dependencies", h.GetTaskDependencies)
 		ch.Post("/tasks/{id}/dependencies", h.AddTaskDependency)
+
+		ch.Get("/scheduler/ready", h.ListReadyTasks)
+		ch.Post("/scheduler/auto-assign", h.AutoAssign)
 
 		ch.Post("/bugs", h.CreateBug)
 		ch.Get("/bugs", h.ListBugs)

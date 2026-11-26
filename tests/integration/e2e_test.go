@@ -53,13 +53,15 @@ func newFullStack(t *testing.T) (http.Handler, string, *sdkmcp.ClientSession) {
 		Events:     service.NewEventService(db),
 		Executions: service.NewExecutionService(db),
 		Scheduler:  service.NewSchedulerService(db),
+		System:     service.NewSystemService(db),
 		Tokens:     tokenService,
 	}
 	httpHandler := handlers.NewHandler(services)
 
 	mcpServices := &mcp.Services{
-		Projects:   services.Projects,
-		Agents:     services.Agents,
+		Projects:     services.Projects,
+		Requirements: services.Requirements,
+		Agents:       services.Agents,
 		Tasks:      services.Tasks,
 		Bugs:       services.Bugs,
 		Messages:   services.Messages,
@@ -486,5 +488,78 @@ func TestTokenManagementOverHTTP(t *testing.T) {
 	code, _ = doRaw(t, router, http.MethodGet, "/api/v1/projects", rawToken, nil)
 	if code != http.StatusUnauthorized {
 		t.Fatalf("disabled token status = %d, want 401", code)
+	}
+}
+
+func TestSystemStatusSchedulerAndPagination(t *testing.T) {
+	router, token, _ := newFullStack(t)
+
+	// System status exposes database health and entity counts.
+	code, raw := doRaw(t, router, http.MethodGet, "/api/v1/system/status", token, nil)
+	if code != http.StatusOK {
+		t.Fatalf("system status = %d body=%s", code, raw)
+	}
+	var sys map[string]any
+	_ = json.Unmarshal(raw, &sys)
+	if sys["database"] != "ok" {
+		t.Fatalf("database status = %v", sys["database"])
+	}
+	counts, _ := sys["counts"].(map[string]any)
+	if _, ok := counts["tasks"]; !ok {
+		t.Fatalf("system counts missing tasks: %v", sys["counts"])
+	}
+
+	_, raw = doRaw(t, router, http.MethodPost, "/api/v1/projects", token, map[string]any{"name": "Sched"})
+	var project map[string]any
+	_ = json.Unmarshal(raw, &project)
+	projectID := project["id"].(string)
+	_, raw = doRaw(t, router, http.MethodPost, "/api/v1/agents", token, map[string]any{"name": "DEV-1", "role": "DEV"})
+	var devAgent map[string]any
+	_ = json.Unmarshal(raw, &devAgent)
+	devID, _ := devAgent["id"].(string)
+	if devID == "" {
+		t.Fatalf("register agent response missing id: %s", raw)
+	}
+
+	for i := 0; i < 3; i++ {
+		code, _ = doRaw(t, router, http.MethodPost, "/api/v1/tasks", token, map[string]any{
+			"project_id": projectID, "title": "task", "task_type": "DEVELOPMENT",
+		})
+		if code != http.StatusCreated {
+			t.Fatalf("create task: %d", code)
+		}
+	}
+
+	// Scheduler reports ready tasks and auto-assigns one to the agent.
+	code, raw = doRaw(t, router, http.MethodGet, "/api/v1/scheduler/ready?project_id="+projectID, token, nil)
+	if code != http.StatusOK {
+		t.Fatalf("scheduler ready = %d body=%s", code, raw)
+	}
+	var ready []map[string]any
+	_ = json.Unmarshal(raw, &ready)
+	if len(ready) != 3 {
+		t.Fatalf("ready tasks = %s", raw)
+	}
+	code, raw = doRaw(t, router, http.MethodPost, "/api/v1/scheduler/auto-assign", token, map[string]any{
+		"project_id": projectID, "agent_ids": []string{devID},
+	})
+	if code != http.StatusOK {
+		t.Fatalf("auto assign = %d body=%s", code, raw)
+	}
+	var assigned []map[string]any
+	_ = json.Unmarshal(raw, &assigned)
+	if len(assigned) != 1 || assigned[0]["status"] != "assigned" {
+		t.Fatalf("auto assigned = %s", raw)
+	}
+
+	// Pagination on the task list.
+	code, raw = doRaw(t, router, http.MethodGet, "/api/v1/tasks?project_id="+projectID+"&limit=2&offset=0", token, nil)
+	if code != http.StatusOK {
+		t.Fatalf("paginated tasks = %d", code)
+	}
+	var page []map[string]any
+	_ = json.Unmarshal(raw, &page)
+	if len(page) != 2 {
+		t.Fatalf("paginated tasks length = %d, want 2 (%s)", len(page), raw)
 	}
 }

@@ -52,7 +52,8 @@ func (h *Handler) ListProjects(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	respondOK(w, projects)
+	limit, offset := pageParams(r)
+	respondOK(w, paginate(projects, limit, offset))
 }
 
 // GetProject returns a project by id.

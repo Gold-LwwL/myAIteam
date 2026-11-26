@@ -59,6 +59,9 @@ func (s *Server) registerTools() {
 	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "get_project", Description: "查询一个项目"}, s.toolGetProject)
 	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "list_projects", Description: "列出所有项目"}, s.toolListProjects)
 	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "get_project_status", Description: "查询项目状态汇总"}, s.toolGetProjectStatus)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "create_requirement", Description: "创建需求"}, s.toolCreateRequirement)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "get_requirement", Description: "查询需求"}, s.toolGetRequirement)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "list_requirements", Description: "查询项目需求列表"}, s.toolListRequirements)
 
 	// Agent
 	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "register_agent", Description: "注册一个 Agent"}, s.toolRegisterAgent)
@@ -149,6 +152,50 @@ func (s *Server) toolGetProjectStatus(ctx context.Context, _ *sdkmcp.CallToolReq
 		return nil, statusOut{}, err
 	}
 	return nil, statusOut{Status: string(summary.Project.Status)}, nil
+}
+
+// ---- requirements ------------------------------------------------------------
+
+type createRequirementInput struct {
+	ProjectID   string `json:"project_id" jsonschema:"项目 ID"`
+	Title       string `json:"title" jsonschema:"需求标题"`
+	Description string `json:"description,omitempty" jsonschema:"需求描述"`
+	Priority    string `json:"priority,omitempty" jsonschema:"优先级 low/normal/high/critical"`
+	Status      string `json:"status,omitempty" jsonschema:"draft/open/in_progress/done/cancelled"`
+}
+
+type requirementsOut struct {
+	Requirements []model.Requirement `json:"requirements"`
+}
+
+func (s *Server) toolCreateRequirement(ctx context.Context, _ *sdkmcp.CallToolRequest, in createRequirementInput) (*sdkmcp.CallToolResult, model.Requirement, error) {
+	req, err := s.services.Requirements.Create(ctx, service.CreateRequirementInput{
+		ProjectID: in.ProjectID, Title: in.Title, Description: in.Description,
+		Priority: in.Priority, Status: in.Status,
+	})
+	if err != nil {
+		s.logError("create_requirement", err)
+		return nil, model.Requirement{}, err
+	}
+	return nil, *req, nil
+}
+
+func (s *Server) toolGetRequirement(ctx context.Context, _ *sdkmcp.CallToolRequest, in idInput) (*sdkmcp.CallToolResult, model.Requirement, error) {
+	req, err := s.services.Requirements.Get(ctx, in.ID)
+	if err != nil {
+		s.logError("get_requirement", err)
+		return nil, model.Requirement{}, err
+	}
+	return nil, *req, nil
+}
+
+func (s *Server) toolListRequirements(ctx context.Context, _ *sdkmcp.CallToolRequest, in projectEventsInput) (*sdkmcp.CallToolResult, requirementsOut, error) {
+	reqs, err := s.services.Requirements.ListByProject(ctx, in.ProjectID)
+	if err != nil {
+		s.logError("list_requirements", err)
+		return nil, requirementsOut{}, err
+	}
+	return nil, requirementsOut{Requirements: reqs}, nil
 }
 
 // ---- agent ------------------------------------------------------------------
