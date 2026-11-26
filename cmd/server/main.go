@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -46,6 +47,7 @@ func main() {
 	configPath := flag.String("config", "", "path to the TOML configuration file")
 	issueToken := flag.Bool("issue-token", false, "issue a default permission token and exit (testing helper)")
 	mcpStdio := flag.Bool("mcp-stdio", false, "run the MCP server over stdin/stdout instead of HTTP")
+	backupPath := flag.String("backup", "", "write a consistent SQLite backup to this path and exit")
 	flag.Parse()
 
 	cfg, err := config.Load(*configPath)
@@ -53,7 +55,13 @@ func main() {
 		slog.Error("load config failed", "error", err)
 		os.Exit(1)
 	}
-	logger := logging.New(cfg.Logging.Level, cfg.Logging.Format)
+	// In MCP stdio mode stdout carries JSON-RPC, so logs must go to stderr.
+	stdioMode := *mcpStdio || (cfg.MCP.Enabled && cfg.MCP.Stdio && !cfg.MCP.StreamableHTTP)
+	var logWriter io.Writer = os.Stdout
+	if stdioMode {
+		logWriter = os.Stderr
+	}
+	logger := logging.NewWithWriter(cfg.Logging.Level, cfg.Logging.Format, logWriter)
 	logger.Info("config loaded",
 		"config", *configPath,
 		"server_addr", cfg.Server.Host + ":" + strconv.Itoa(cfg.Server.Port),
@@ -72,6 +80,15 @@ func main() {
 		os.Exit(1)
 	}
 	logger.Info("database migrated", "path", db.Path)
+
+	if *backupPath != "" {
+		if err := database.Backup(context.Background(), db, *backupPath); err != nil {
+			logger.Error("database backup failed", "error", err)
+			os.Exit(1)
+		}
+		logger.Info("database backed up", "path", *backupPath)
+		return
+	}
 
 	// Testing helper: issue a default-permission token and print it. The raw
 	// token is not persisted; only the hash is stored.
@@ -101,8 +118,9 @@ func main() {
 	executionService.SetDefaultTimeout(cfg.Executor.DefaultTimeout)
 
 	services := &handlers.Services{
-		Projects:   service.NewProjectService(db),
-		Agents:     service.NewAgentService(db),
+		Projects:     service.NewProjectService(db),
+		Requirements: service.NewRequirementService(db),
+		Agents:       service.NewAgentService(db),
 		Tasks:      service.NewTaskService(db),
 		Bugs:       service.NewBugService(db),
 		Messages:   service.NewMessageService(db),
@@ -131,7 +149,7 @@ func main() {
 	mcpServer := mcp.New(mcpServices, logger.Logger)
 
 	// stdio mode: local Agent connects over stdin/stdout.
-	if *mcpStdio || (cfg.MCP.Enabled && cfg.MCP.Stdio && !cfg.MCP.StreamableHTTP) {
+	if stdioMode {
 		logger.Info("mcp stdio server starting")
 		if err := mcpServer.RunStdio(context.Background()); err != nil {
 			logger.Error("mcp stdio server failed", "error", err)

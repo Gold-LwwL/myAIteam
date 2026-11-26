@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"mime"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -90,4 +91,29 @@ func (s *ArtifactService) ListByReport(ctx context.Context, reportID string) ([]
 // ListByBug returns attachments for a bug.
 func (s *ArtifactService) ListByBug(ctx context.Context, bugID string) ([]model.Artifact, error) {
 	return newArtifactRepo(s.db).ListByBug(ctx, bugID)
+}
+
+// GetContent returns the stored bytes for an artifact, enforcing that the path
+// stays inside the configured storage root.
+func (s *ArtifactService) GetContent(ctx context.Context, id string) ([]byte, *model.Artifact, error) {
+	artifact, err := newArtifactRepo(s.db).Get(ctx, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	rootAbs, err := filepath.Abs(s.root)
+	if err != nil {
+		return nil, nil, err
+	}
+	storedAbs, err := filepath.Abs(artifact.StoredPath)
+	if err != nil {
+		return nil, nil, err
+	}
+	if storedAbs != rootAbs && !strings.HasPrefix(storedAbs, rootAbs+string(filepath.Separator)) {
+		return nil, nil, &TxError{"artifact path escapes storage root"}
+	}
+	data, err := os.ReadFile(storedAbs)
+	if err != nil {
+		return nil, nil, err
+	}
+	return data, artifact, nil
 }

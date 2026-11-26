@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 
 	"project-center/internal/model"
 )
@@ -20,6 +21,30 @@ func (r *ArtifactRepo) Create(ctx context.Context, a *model.Artifact) error {
 		a.ID, ptr(a.ProjectID), ptr(a.TestReportID), ptr(a.BugID), ptr(a.TaskID),
 		a.ArtifactType, a.Filename, a.StoredPath, a.SizeBytes, a.ContentType, formatTime(a.CreatedAt))
 	return err
+}
+
+// Get returns an artifact by id or ErrNotFound.
+func (r *ArtifactRepo) Get(ctx context.Context, id string) (*model.Artifact, error) {
+	row := r.db.QueryRowContext(ctx,
+		"SELECT id, project_id, test_report_id, bug_id, task_id, artifact_type, filename, stored_path, size_bytes, content_type, created_at FROM artifacts WHERE id = ?", id)
+	var a model.Artifact
+	var projectID, reportID, bugID, taskID *string
+	var createdAt string
+	if err := row.Scan(&a.ID, &projectID, &reportID, &bugID, &taskID, &a.ArtifactType, &a.Filename,
+		&a.StoredPath, &a.SizeBytes, &a.ContentType, &createdAt); err != nil {
+		if errors.Is(err, errNotFound) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	a.ProjectID = projectID
+	a.TestReportID = reportID
+	a.BugID = bugID
+	a.TaskID = taskID
+	if err := parseTime(createdAt, &a.CreatedAt); err != nil {
+		return nil, err
+	}
+	return &a, nil
 }
 
 // ListByReport returns artifacts attached to a test report.

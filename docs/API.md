@@ -52,6 +52,16 @@
 { "name": "Demo", "description": "演示项目", "repository_url": "", "working_directory": "" }
 ```
 
+## 需求接口
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| POST | `/api/v1/requirements` | PROJECT_WRITE | 创建需求 |
+| GET | `/api/v1/requirements?project_id=` | PROJECT_READ | 查询项目需求 |
+| GET | `/api/v1/requirements/{id}` | PROJECT_READ | 查询需求 |
+| PUT | `/api/v1/requirements/{id}` | PROJECT_WRITE | 修改需求 |
+| DELETE | `/api/v1/requirements/{id}` | PROJECT_WRITE | 删除需求 |
+
 ## Agent 接口
 
 | 方法 | 路径 | 权限 | 说明 |
@@ -142,6 +152,7 @@ draft/pending -> assigned -> in_progress -> submitted -> reviewing/testing -> co
 | POST | `/api/v1/tests/reports/{id}/status` | TEST_SUBMIT | 更新测试报告状态 |
 | POST | `/api/v1/tests/reports/{id}/attachments` | TEST_SUBMIT | 上传截图/日志等附件（multipart `file`） |
 | GET | `/api/v1/tests/reports/{id}/attachments` | TEST_READ | 查询报告附件 |
+| GET | `/api/v1/artifacts/{id}` | PROJECT_READ | 下载附件内容（校验存储根目录） |
 
 ## 审查接口
 
@@ -177,7 +188,15 @@ draft/pending -> assigned -> in_progress -> submitted -> reviewing/testing -> co
 
 ```bash
 go run ./cmd/server --issue-token
-# 输出: token issued ... token=<raw-token>
+# 输出: <raw-token>
 ```
 
 后续可通过环境变量/配置提供 Token 管理界面（第一版不实现 Web 界面）。
+
+### 数据库备份
+
+```bash
+go run ./cmd/server --config configs/config.example.toml --backup ./data/project.backup.db
+```
+
+使用 SQLite `VACUUM INTO` 生成一致性快照；目标文件不得已存在。

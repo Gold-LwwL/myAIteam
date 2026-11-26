@@ -38,6 +38,12 @@ func NewRouter(logger *logging.Logger, deps Deps, require func(http.Handler) htt
 		ch.Get("/system/info", http.HandlerFunc(system.ServeHTTP))
 		ch.Get("/system/status", http.HandlerFunc(system.ServeHTTP))
 
+		ch.Post("/requirements", h.CreateRequirement)
+		ch.Get("/requirements", h.ListRequirements)
+		ch.Get("/requirements/{id}", h.GetRequirement)
+		ch.Put("/requirements/{id}", h.UpdateRequirement)
+		ch.Delete("/requirements/{id}", h.DeleteRequirement)
+
 		ch.Post("/projects", h.CreateProject)
 		ch.Get("/projects", h.ListProjects)
 		ch.Get("/projects/{id}", h.GetProject)
@@ -104,6 +110,7 @@ func NewRouter(logger *logging.Logger, deps Deps, require func(http.Handler) htt
 
 		ch.Post("/bugs/{id}/attachments", h.UploadBugAttachment)
 		ch.Get("/bugs/{id}/attachments", h.ListBugAttachments)
+		ch.Get("/artifacts/{id}", h.DownloadArtifact)
 
 		ch.Get("/events", h.ListEvents)
 		ch.Get("/events/pending", h.PendingEvents)

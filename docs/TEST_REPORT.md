@@ -23,6 +23,8 @@
 | `go test -race ./internal/service/ ./tests/integration/ ./internal/mcp/ -count=3` | 全部通过 |
 | `go test ./tests/acceptance/ -v` | 通过（完整协作流程） |
 | `go test -cover ./...` | 见下表 |
+| 真实二进制 stdio 握手（initialize JSON-RPC） | 通过（stdout 返回 serverInfo，日志在 stderr） |
+| `bin/project-center --backup <path>` | 通过（生成一致快照，可重新打开读取） |
 
 ### 覆盖率（语句覆盖）
 
@@ -80,6 +82,20 @@ REVIEW（HTTP）审批通过（任务进入 testing）→ QA 黑盒测试失败�
 分配 Bug → 修复 → 验证 → 回归测试通过 → ACCEPTANCE 验收通过（任务完成）→
 PM 完成项目，最终校验事件链（PROJECT_CREATED/PROJECT_COMPLETED、TASK_*、REVIEW_APPROVED、TEST_FAILED、BUG_CREATED 等）。
 
+### 3.8 需求管理（新增）
+- Service 测试：创建/列表/更新/删除、非法优先级/状态拒绝。
+- HTTP 集成测试：POST/GET/PUT/DELETE `/api/v1/requirements` 全流程，删除后查询返回 404。
+
+### 3.9 数据库备份与重启恢复
+- `TestDataSurvivesRestart`：写入项目 → 关闭数据库 → 重新打开同一文件 → 迁移 → 数据仍存在。
+- `TestBackupCreatesSnapshot`：`VACUUM INTO` 生成快照；重新打开快照可读取原数据。
+- 真实二进制 `--backup` 验证：生成约 270KB 快照文件。
+
+### 3.10 真实二进制 stdio MCP 握手
+- 运行 `bin/project-center --mcp-stdio`，通过 stdin 发送 `initialize`，stdout 收到：
+  `{"jsonrpc":"2.0","id":1,"result":{...,"serverInfo":{"name":"project-center","version":"1.0.0"}}}`。
+- 关键修复：stdio 模式下日志改写到 stderr，避免污染 stdout 的 JSON-RPC 流。
+
 ## 4. 实际运行验证
 - 服务二进制构建成功；`--issue-token` 正常签发 64 位 Token 并持久化（仅存 SHA-256 哈希）。
 - 服务启动日志确认：config loaded → database migrated → server started。
@@ -99,6 +115,10 @@ PM 完成项目，最终校验事件链（PROJECT_CREATED/PROJECT_COMPLETED、TA
 9. **MCP 工具错误语义**：工具失败通过 `CallToolResult.IsError` 返回而非 Go error；测试相应调整。
 10. **验收/项目完成缺事件**：`SetStatus` 与验收完成任务未写事件。修复：在同一事务内写 PROJECT_COMPLETED / TASK_COMPLETED。
 11. **测试断言偏差**：AGENT_REGISTERED 为非项目级事件；claim 产生 TASK_CLAIMED 而非 TASK_ASSIGNED。已按实现修正断言。
+12. **stdio MCP 日志污染协议流**：日志默认写 stdout，与 JSON-RPC 混在一起。修复：stdio 模式日志写 stderr（`logging.NewWithWriter`）。
+13. **需求管理缺失**：仅有 requirements 表，无 Service/API。已补齐 Repository/Service/HTTP CRUD 与测试。
+14. **数据库备份缺失**：已实现 `VACUUM INTO` 备份与 `--backup` CLI，并加测试。
+15. **附件不可下载**：补充 `GET /api/v1/artifacts/{id}`，读取时再次校验存储根目录。
 
 ## 6. 已知限制 / 未验证项（如实说明）
 
@@ -124,6 +144,10 @@ PM 完成项目，最终校验事件链（PROJECT_CREATED/PROJECT_COMPLETED、TA
 | Claude/Codex/Hermes 适配器 | 已实现，未做真实凭证端到端验证 |
 | Review / 测试报告 / 附件 / 验收门禁 | 已实现，已测试 |
 | 完整协作流程（HTTP+MCP） | 已实现，已测试 |
+| 需求管理（requirements CRUD） | 已实现，已测试 |
+| 数据库备份 / 重启数据恢复 | 已实现，已测试 |
+| 附件下载（存储根校验） | 已实现，已测试 |
+| 真实二进制 stdio MCP 握手 | 已验证 |
 | 文档（README/ARCHITECTURE/DATABASE/API/MCP/DEVELOPMENT/TEST_REPORT） | 已提供 |
 
 ## 8. 复现方式
@@ -136,4 +160,9 @@ go test -race ./internal/service/ ./tests/integration/ ./internal/mcp/
 go test ./tests/acceptance/ -v
 go run ./cmd/server --config configs/config.example.toml
 go run ./cmd/server --mcp-stdio --config configs/config.example.toml
+go run ./cmd/server --config configs/config.example.toml --backup ./data/project.backup.db
+
+# 真实 stdio 握手（保持 stdin 打开 2 秒）
+( printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}'; sleep 2 ) \
+  | go run ./cmd/server --mcp-stdio --config configs/config.example.toml
 ```

@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"io"
 	"log/slog"
 	"os"
 	"strings"
@@ -17,15 +18,21 @@ type Logger struct {
 }
 
 // New builds a Logger with the given level (debug|info|warn|error) and
-// format (json|text). It always writes to stdout.
+// format (json|text). It writes to stdout.
 func New(level, format string) *Logger {
-	var handler slog.Handler
+	return NewWithWriter(level, format, os.Stdout)
+}
+
+// NewWithWriter builds a Logger writing to the supplied writer. MCP stdio mode
+// must use stderr so logs never corrupt the JSON-RPC stream on stdout.
+func NewWithWriter(level, format string, w io.Writer) *Logger {
 	opts := &slog.HandlerOptions{Level: parseLevel(level)}
+	var handler slog.Handler
 	switch strings.ToLower(format) {
 	case "json":
-		handler = slog.NewJSONHandler(os.Stdout, opts)
+		handler = slog.NewJSONHandler(w, opts)
 	default:
-		handler = slog.NewTextHandler(os.Stdout, opts)
+		handler = slog.NewTextHandler(w, opts)
 	}
 	return &Logger{Logger: slog.New(handler)}
 }

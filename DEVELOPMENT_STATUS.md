@@ -2,7 +2,7 @@
 
 ## 当前开发阶段
 
-- **当前阶段：Phase 1–7 核心功能已实现并测试通过；最终文档化收尾中**
+- **当前阶段：TASK Phase 1–7 全部实现并测试通过；已补齐验收缺口（需求管理、备份、重启恢复、附件下载、stdio 日志）**
 
 ## 已完成模块
 
@@ -14,10 +14,16 @@
 - Phase 6（测试与质量管理）：Review Service（必须关联 commit、DEV 不得自审通过、通过后任务进入 testing）；测试报告状态流转（pending/running/passed/failed/blocked）；失败报告可自动创建关联 Bug；Artifact 附件存储（大小限制、文件名清洗、路径穿越防护）；HTTP/MCP review 工具；附件上传/查询接口；验收（ACCEPTANCE）通过自动完成任务；相应单元/集成/MCP 测试。
 - Phase 7（完整协作流程验收）：`tests/acceptance` 使用真实 HTTP + 真实 MCP 会话跑通 PM 建项目/建任务 → DEV 领取/开发/提交 → REVIEW 审查通过 → QA 黑盒测试失败并自动建 Bug → 分配修复 → 修复并验证 → 回归通过 → ACCEPTANCE 验收通过并完成任务 → PM 完成项目，并校验事件链。新增 `POST /api/v1/projects/{id}/complete` 及 PROJECT_COMPLETED/TASK_COMPLETED(验收) 事件。
 
-## 未完成模块
+### 验收缺口补齐
+- Requirement 模块：model/repository/service + HTTP CRUD（requirements），集成测试。
+- 数据库备份：SQLite `VACUUM INTO` + `--backup` CLI；重启数据恢复测试与快照可读性测试。
+- 附件下载：`GET /api/v1/artifacts/{id}`，读取时校验存储根目录。
+- stdio MCP 修复：stdio 模式日志改写到 stderr，保证 stdout 仅含 JSON-RPC；真实二进制 initialize 握手通过。
 
-- 最终交付文档：`docs/TEST_REPORT.md`（编写中）、已知问题清单。
-- 外部 CLI（Claude Code/Codex/Hermes）适配器已按实际安装版本 `--help` 设定参数，但尚未在真实 API 凭证下端到端执行（需凭证）。
+## 未完成模块 / 未验证项
+
+- 跨机器 HTTP 访问：本环境沙箱限制 loopback/网络，未能做多机联调；接口与认证已按标准实现并有集成测试。
+- 外部 CLI（Claude Code/Codex/Hermes）真实 API 凭证下的端到端执行（需凭证）；通用执行器与状态管理已测试。
 
 ## 当前问题
 

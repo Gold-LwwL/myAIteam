@@ -98,6 +98,25 @@ func (h *Handler) ListBugAttachments(w http.ResponseWriter, r *http.Request) {
 	respondOK(w, artifacts)
 }
 
+// DownloadArtifact returns the stored bytes of an attachment.
+func (h *Handler) DownloadArtifact(w http.ResponseWriter, r *http.Request) {
+	if !requirePerm(r, "PROJECT_READ") {
+		permDenied(w, "PROJECT_READ")
+		return
+	}
+	data, artifact, err := h.Services.Artifacts.GetContent(r.Context(), idParam(r, "id"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if artifact.ContentType != "" {
+		w.Header().Set("Content-Type", artifact.ContentType)
+	}
+	w.Header().Set("Content-Disposition", "inline; filename=\""+artifact.Filename+"\"")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+}
+
 // readUploadedFile parses a multipart "file" field, enforcing the size limit.
 func readUploadedFile(w http.ResponseWriter, r *http.Request) ([]byte, string, bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, storage.MaxFileSize+1<<20)

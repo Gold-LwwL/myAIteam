@@ -41,8 +41,9 @@ func newFullStack(t *testing.T) (http.Handler, string, *sdkmcp.ClientSession) {
 	require := tokenService.Require(defaultPermissions())
 
 	services := &handlers.Services{
-		Projects:   service.NewProjectService(db),
-		Agents:     service.NewAgentService(db),
+		Projects:     service.NewProjectService(db),
+		Requirements: service.NewRequirementService(db),
+		Agents:       service.NewAgentService(db),
 		Tasks:      service.NewTaskService(db),
 		Bugs:       service.NewBugService(db),
 		Messages:   service.NewMessageService(db),
@@ -382,5 +383,60 @@ func TestReviewAttachmentsAndAcceptance(t *testing.T) {
 	_ = json.Unmarshal(raw, &artifacts)
 	if len(artifacts) != 1 || artifacts[0]["filename"] != "shot.png" {
 		t.Fatalf("attachments = %s", raw)
+	}
+
+	// The attachment contents are downloadable.
+	artifactID, _ := artifacts[0]["id"].(string)
+	code, data := doRaw(t, router, http.MethodGet, "/api/v1/artifacts/"+artifactID, token, nil)
+	if code != http.StatusOK || string(data) != "PNGDATA" {
+		t.Fatalf("download artifact status = %d body = %q", code, string(data))
+	}
+}
+
+func TestRequirementsCRUDOverHTTP(t *testing.T) {
+	router, token, _ := newFullStack(t)
+
+	_, raw := doRaw(t, router, http.MethodPost, "/api/v1/projects", token, map[string]any{"name": "ReqHTTP"})
+	var project map[string]any
+	_ = json.Unmarshal(raw, &project)
+	projectID := project["id"].(string)
+
+	code, raw := doRaw(t, router, http.MethodPost, "/api/v1/requirements", token, map[string]any{
+		"project_id": projectID, "title": "login", "description": "must log in", "priority": "high",
+	})
+	if code != http.StatusCreated {
+		t.Fatalf("create requirement status = %d body = %s", code, raw)
+	}
+	var requirement map[string]any
+	_ = json.Unmarshal(raw, &requirement)
+	requirementID := requirement["id"].(string)
+
+	code, raw = doRaw(t, router, http.MethodGet, "/api/v1/requirements?project_id="+projectID, token, nil)
+	if code != http.StatusOK {
+		t.Fatalf("list requirements status = %d", code)
+	}
+	var list []map[string]any
+	_ = json.Unmarshal(raw, &list)
+	if len(list) != 1 {
+		t.Fatalf("requirements = %s", raw)
+	}
+
+	code, raw = doRaw(t, router, http.MethodPut, "/api/v1/requirements/"+requirementID, token, map[string]any{"status": "open"})
+	if code != http.StatusOK {
+		t.Fatalf("update requirement status = %d body = %s", code, raw)
+	}
+	var updated map[string]any
+	_ = json.Unmarshal(raw, &updated)
+	if updated["status"] != "open" {
+		t.Fatalf("updated status = %v", updated["status"])
+	}
+
+	code, _ = doRaw(t, router, http.MethodDelete, "/api/v1/requirements/"+requirementID, token, nil)
+	if code != http.StatusOK {
+		t.Fatalf("delete requirement status = %d", code)
+	}
+	code, _ = doRaw(t, router, http.MethodGet, "/api/v1/requirements/"+requirementID, token, nil)
+	if code != http.StatusNotFound {
+		t.Fatalf("get deleted requirement status = %d, want 404", code)
 	}
 }

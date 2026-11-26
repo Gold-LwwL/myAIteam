@@ -183,6 +183,19 @@ func serviceSubmitTaskInput(req submitTaskRequest) service.SubmitResultInput {
 	}
 }
 
+func serviceCreateRequirementInput(req createRequirementRequest) service.CreateRequirementInput {
+	return service.CreateRequirementInput{
+		ProjectID: req.ProjectID, Title: req.Title, Description: req.Description,
+		Priority: req.Priority, Status: req.Status,
+	}
+}
+
+func serviceUpdateRequirementInput(req updateRequirementRequest) service.UpdateRequirementInput {
+	return service.UpdateRequirementInput{
+		Title: req.Title, Description: req.Description, Status: req.Status, Priority: req.Priority,
+	}
+}
+
 func serviceSubmitReviewInput(req submitReviewRequest) service.SubmitReviewInput {
 	return service.SubmitReviewInput{
 		ProjectID:       req.ProjectID,
@@ -213,9 +226,10 @@ func serviceUpdateBugInput(req updateBugRequest) service.UpdateBugInput {
 
 // Services bundles every business service used by the HTTP handlers.
 type Services struct {
-	Projects   *service.ProjectService
-	Agents     *service.AgentService
-	Tasks      *service.TaskService
+	Projects     *service.ProjectService
+	Requirements *service.RequirementService
+	Agents       *service.AgentService
+	Tasks        *service.TaskService
 	Bugs       *service.BugService
 	Messages   *service.MessageService
 	Tests      *service.TestService
