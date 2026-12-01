@@ -52,26 +52,31 @@ func (s *ReviewService) Submit(ctx context.Context, in SubmitReviewInput) (*mode
 			return model.Review{}, &TxError{"unknown review status"}
 		}
 
-		if in.ReviewerAgentID != nil && *in.ReviewerAgentID != "" {
-			agent, err := newAgentRepo(tx).Get(ctx, *in.ReviewerAgentID)
-			if err != nil {
-				return model.Review{}, err
-			}
-			if agent.Role == "DEV" && (status == "approved" || in.Approved) {
-				return model.Review{}, &TxError{"development agents cannot approve their own work"}
-			}
+		if in.TaskID == nil || *in.TaskID == "" {
+			return model.Review{}, &TxError{"review must reference a task"}
 		}
-
-		var task *model.Task
-		if in.TaskID != nil && *in.TaskID != "" {
-			t, err := newTaskRepo(tx).Get(ctx, *in.TaskID)
-			if err != nil {
-				return model.Review{}, err
-			}
-			task = t
-			if task.ProjectID != in.ProjectID {
-				return model.Review{}, &TxError{"task does not belong to the project"}
-			}
+		task, err := newTaskRepo(tx).Get(ctx, *in.TaskID)
+		if err != nil {
+			return model.Review{}, err
+		}
+		if task.ProjectID != in.ProjectID {
+			return model.Review{}, &TxError{"task does not belong to the project"}
+		}
+		if task.Status != model.TaskSubmitted {
+			return model.Review{}, &TxError{"review can only be submitted for a submitted task"}
+		}
+		if in.ReviewerAgentID == nil || *in.ReviewerAgentID == "" {
+			return model.Review{}, &TxError{"reviewer_agent_id is required"}
+		}
+		reviewer, err := newAgentRepo(tx).Get(ctx, *in.ReviewerAgentID)
+		if err != nil {
+			return model.Review{}, err
+		}
+		if task.AssignedAgentID != nil && *task.AssignedAgentID == reviewer.ID {
+			return model.Review{}, &TxError{"an agent cannot review the task it executed"}
+		}
+		if reviewer.Role == "DEV" && (status == "approved" || in.Approved) {
+			return model.Review{}, &TxError{"development agents cannot approve their own work"}
 		}
 
 		rev := model.Review{
@@ -88,22 +93,32 @@ func (s *ReviewService) Submit(ctx context.Context, in SubmitReviewInput) (*mode
 			return model.Review{}, err
 		}
 
-		eventType := "REVIEW_REJECTED"
-		if task != nil {
-			if status == "approved" {
-				if err := newTaskRepo(tx).SetStatus(ctx, task.ID, model.TaskTesting); err != nil {
-					return model.Review{}, err
-				}
-				eventType = "REVIEW_APPROVED"
-			} else if status == "rejected" {
-				if err := newTaskRepo(tx).SetStatus(ctx, task.ID, model.TaskInProgress); err != nil {
-					return model.Review{}, err
-				}
-			}
+		meta := eventMeta{
+			TaskID: &task.ID, AgentID: &reviewer.ID, ActorType: "agent", ActorID: &reviewer.ID,
+		}
+		if err := emitEventMeta(ctx, tx, &in.ProjectID, "REVIEW_CREATED", "REVIEW", rev.ID,
+			jsonMarshal(map[string]any{"commit_hash": rev.CommitHash, "status": rev.Status}), meta); err != nil {
+			return model.Review{}, err
 		}
 
-		return rev, emitEvent(ctx, tx, &in.ProjectID, eventType, "REVIEW", rev.ID,
-			jsonMarshal(map[string]any{"commit_hash": rev.CommitHash, "status": rev.Status, "findings": rev.Findings}))
+		eventType := ""
+		switch status {
+		case "approved":
+			if err := newTaskRepo(tx).SetStatus(ctx, task.ID, model.TaskTesting); err != nil {
+				return model.Review{}, err
+			}
+			eventType = "REVIEW_APPROVED"
+		case "rejected":
+			if err := newTaskRepo(tx).SetStatus(ctx, task.ID, model.TaskInProgress); err != nil {
+				return model.Review{}, err
+			}
+			eventType = "REVIEW_REJECTED"
+		}
+		if eventType == "" {
+			return rev, nil
+		}
+		return rev, emitEventMeta(ctx, tx, &in.ProjectID, eventType, "REVIEW", rev.ID,
+			jsonMarshal(map[string]any{"commit_hash": rev.CommitHash, "status": rev.Status, "findings": rev.Findings}), meta)
 	})
 }
 

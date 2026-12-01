@@ -1,6 +1,6 @@
 # 数据库设计
 
-Project Center 使用 SQLite 存储结构化业务数据，通过 Repository 层访问，所有表在 `internal/database/migrations/0001_init.sql` 中定义。
+Project Center 使用 SQLite 存储结构化业务数据，通过 Repository 层访问。初始表在 `internal/database/migrations/0001_init.sql` 中定义；`0002_execution_task_event_extension.sql` 增加了任务进度、Execution 角色/来源以及事件的 Actor 与 Dispatcher 消费字段。
 
 ## 连接与并发
 
@@ -43,7 +43,10 @@ Project Center 使用 SQLite 存储结构化业务数据，通过 Repository 层
 | task_type | DEVELOPMENT/REQUIREMENT/... 枚举 |
 | priority | low/normal/high/critical |
 | status | 状态机字段（见 ARCHITECTURE.md） |
+| progress | 当前进度百分比（0–100，持久化） |
 | assigned_agent_id | 分配/领取的 Agent |
+| assigned_role / assigned_at | 分配时的 Agent 角色与时间 |
+| acceptance_criteria | 任务的验收标准 |
 | started_at / completed_at / deadline | 时间戳 |
 
 ### task_dependencies
@@ -56,6 +59,17 @@ Project Center 使用 SQLite 存储结构化业务数据，通过 Repository 层
 
 - `payload` 存 JSON 字符串。
 - `processed_at` 为 NULL 表示未处理；`POST /events/{id}/ack` 幂等。
+- `task_id` / `execution_id` / `agent_id`：事件关联的任务、执行与 Agent。
+- `actor_type`（system/agent/user）与 `actor_id`：事件发起者。
+- `dispatch_status`（pending/processing/completed/failed）、`dispatch_attempts`、`dispatch_started_at`：Dispatcher 消费状态，用于去重、重试与重启恢复。
+
+### executions
+
+- `task_id` / `project_id` / `agent_id` / `agent_role`：执行关联。
+- `origin`：`dispatcher`（任务自动触发）或 `manual`（Execution API 手动触发）。
+- `status`：pending/running/completed/failed/timeout/cancelled（`completed` 对应文档中的 succeeded）。
+- `stdout_path` / `stderr_path` / `exit_code` / `error_message`：输出与结果。
+- 同一 Task 允许多次 Execution，历史记录完整保留，不覆盖。
 
 ### api_tokens
 

@@ -29,6 +29,12 @@ enabled = true
 default_timeout = "3600s"
 max_concurrent = 2
 
+[dispatcher]
+enabled = true
+poll_interval = "5s"
+max_attempts = 3
+default_timeout = "3600s"
+
 [logging]
 level = "info"
 format = "text"

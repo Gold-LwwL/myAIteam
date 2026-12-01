@@ -29,6 +29,17 @@ func TestReviewApprovalFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create task: %v", err)
 	}
+	// Reviews are only valid for submitted tasks; drive it through the
+	// normal assigned -> in_progress -> submitted lifecycle first.
+	if _, err := tasks.Assign(ctx, task.ID, devID); err != nil {
+		t.Fatalf("assign task: %v", err)
+	}
+	if _, err := tasks.Start(ctx, task.ID); err != nil {
+		t.Fatalf("start task: %v", err)
+	}
+	if _, err := tasks.Submit(ctx, task.ID, SubmitResultInput{Summary: "done"}); err != nil {
+		t.Fatalf("submit task: %v", err)
+	}
 
 	// A development agent may not act as the final approver.
 	if _, err := reviews.Submit(ctx, SubmitReviewInput{

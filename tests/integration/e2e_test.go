@@ -14,9 +14,9 @@ import (
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"project-center/internal/api"
+	"project-center/internal/api/handlers"
 	"project-center/internal/auth"
 	"project-center/internal/database"
-	"project-center/internal/api/handlers"
 	"project-center/internal/logging"
 	"project-center/internal/mcp"
 	"project-center/internal/service"
@@ -44,17 +44,17 @@ func newFullStack(t *testing.T) (http.Handler, string, *sdkmcp.ClientSession) {
 		Projects:     service.NewProjectService(db),
 		Requirements: service.NewRequirementService(db),
 		Agents:       service.NewAgentService(db),
-		Tasks:      service.NewTaskService(db),
-		Bugs:       service.NewBugService(db),
-		Messages:   service.NewMessageService(db),
-		Tests:      service.NewTestService(db),
-		Reviews:    service.NewReviewService(db),
-		Artifacts:  service.NewArtifactService(db, t.TempDir()),
-		Events:     service.NewEventService(db),
-		Executions: service.NewExecutionService(db),
-		Scheduler:  service.NewSchedulerService(db),
-		System:     service.NewSystemService(db),
-		Tokens:     tokenService,
+		Tasks:        service.NewTaskService(db),
+		Bugs:         service.NewBugService(db),
+		Messages:     service.NewMessageService(db),
+		Tests:        service.NewTestService(db),
+		Reviews:      service.NewReviewService(db),
+		Artifacts:    service.NewArtifactService(db, t.TempDir()),
+		Events:       service.NewEventService(db),
+		Executions:   service.NewExecutionService(db),
+		Scheduler:    service.NewSchedulerService(db),
+		System:       service.NewSystemService(db),
+		Tokens:       tokenService,
 	}
 	httpHandler := handlers.NewHandler(services)
 
@@ -62,14 +62,14 @@ func newFullStack(t *testing.T) (http.Handler, string, *sdkmcp.ClientSession) {
 		Projects:     services.Projects,
 		Requirements: services.Requirements,
 		Agents:       services.Agents,
-		Tasks:      services.Tasks,
-		Bugs:       services.Bugs,
-		Messages:   services.Messages,
-		Tests:      services.Tests,
-		Reviews:    services.Reviews,
-		Events:     services.Events,
-		Executions: services.Executions,
-		Scheduler:  services.Scheduler,
+		Tasks:        services.Tasks,
+		Bugs:         services.Bugs,
+		Messages:     services.Messages,
+		Tests:        services.Tests,
+		Reviews:      services.Reviews,
+		Events:       services.Events,
+		Executions:   services.Executions,
+		Scheduler:    services.Scheduler,
 	}
 	mcpServer := mcp.New(mcpServices, logger.Logger)
 
@@ -327,6 +327,22 @@ func TestReviewAttachmentsAndAcceptance(t *testing.T) {
 	var task map[string]any
 	_ = json.Unmarshal(raw, &task)
 	taskID := task["id"].(string)
+
+	// A review is only valid for a submitted task; register a DEV and drive
+	// the task through claim -> start -> submit first.
+	_, raw = doRaw(t, router, http.MethodPost, "/api/v1/agents", token, map[string]any{"name": "DEV-1", "role": "DEV"})
+	var dev map[string]any
+	_ = json.Unmarshal(raw, &dev)
+	devID := dev["id"].(string)
+	if c, body := doRaw(t, router, http.MethodPost, "/api/v1/tasks/"+taskID+"/claim", token, map[string]any{"agent_id": devID}); c != http.StatusOK {
+		t.Fatalf("claim task status = %d, body = %s", c, body)
+	}
+	if c, body := doRaw(t, router, http.MethodPost, "/api/v1/tasks/"+taskID+"/start", token, nil); c != http.StatusOK {
+		t.Fatalf("start task status = %d, body = %s", c, body)
+	}
+	if c, body := doRaw(t, router, http.MethodPost, "/api/v1/tasks/"+taskID+"/submit", token, map[string]any{"summary": "done"}); c != http.StatusOK {
+		t.Fatalf("submit task status = %d, body = %s", c, body)
+	}
 
 	// Review requires a linked commit and a non-DEV approver.
 	code, raw := doRaw(t, router, http.MethodPost, "/api/v1/reviews", token, map[string]any{

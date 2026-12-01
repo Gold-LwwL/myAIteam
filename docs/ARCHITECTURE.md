@@ -68,3 +68,27 @@ fixed/verified 可 reopen 回到 assigned/in_progress，closed 可回到 reopene
 - Token 只存储 SHA-256 哈希，日志不输出完整 Token。
 - 文件访问限制在项目目录内，防止路径穿越。
 - 外部命令执行使用明确的工作目录与允许列表（后续阶段）。
+
+## 任务执行闭环（Task–Executor–Event）
+
+任务自动执行链路在单进程内完成，不引入额外中间件：
+
+```text
+HTTP/MCP -> TaskService.SubmitForExecution
+         -> 事务内更新 Task 状态 + 写入 TASK_EXECUTION_REQUESTED
+         -> 事务提交后通知 Dispatcher（Go channel）
+Dispatcher -> 条件更新 claim 事件（数据库去重）
+          -> 构建 TaskContext（task/project/agent/deps/messages/reviews/bugs/git/artifacts/history）
+          -> ExecutionService.CreateTaskExecution（事务内校验无运行中 Execution）
+          -> Executor Manager -> Agent Adapter（COMMAND / CLAUDE_CODE / CODEX / HERMES）
+Executor -> 执行结束回调 Dispatcher -> TaskService.HandleExecutionResult
+         -> 事务内更新 Task 状态并写入 TASK_* / EXECUTION_* 事件
+```
+
+关键约束：
+
+- Task 状态以 `tasks` 表为准，Execution 状态以 `executions` 表为准，Event 只记录变化。
+- 同一 Task 同时最多一个活跃 Execution（数据库事务 + 条件检查，不依赖 Go mutex）。
+- 执行失败/超时把 Task 置为可恢复的 `failed`；取消把 Task 置为 `assigned`（若尚未被用户取消）。
+- 服务启动时扫描活跃 Execution：Dispatcher 创建的执行标记为中断失败并写入事件；未处理事件重新回到 `pending`。
+- `executions.origin` 区分 Dispatcher 自动执行与手动 Execution API，避免手动执行误改任务状态。

@@ -14,14 +14,14 @@ type ExecutionRepo struct{ db DBTX }
 
 func NewExecutionRepo(db DBTX) *ExecutionRepo { return &ExecutionRepo{db: db} }
 
-const executionColumns = `id, project_id, task_id, agent_id, executor_type, command, working_directory, env, status, started_at, finished_at, exit_code, stdout_path, stderr_path, error_message, created_at`
+const executionColumns = `id, project_id, task_id, agent_id, agent_role, executor_type, origin, command, working_directory, env, status, started_at, finished_at, exit_code, stdout_path, stderr_path, error_message, created_at`
 
 func scanExecution(row interface{ Scan(...any) error }, e *model.Execution) error {
 	var taskID, startedAt, finishedAt *string
 	var exitCode *int
 	var envRaw, createdAt string
 	if err := row.Scan(
-		&e.ID, &e.ProjectID, &taskID, &e.AgentID, &e.ExecutorType, &e.Command,
+		&e.ID, &e.ProjectID, &taskID, &e.AgentID, &e.AgentRole, &e.ExecutorType, &e.Origin, &e.Command,
 		&e.WorkingDirectory, &envRaw, &e.Status, &startedAt, &finishedAt, &exitCode,
 		&e.StdoutPath, &e.StderrPath, &e.ErrorMessage, &createdAt,
 	); err != nil {
@@ -58,9 +58,9 @@ func (r *ExecutionRepo) Create(ctx context.Context, e *model.Execution) error {
 		envRaw = string(b)
 	}
 	_, err := r.db.ExecContext(ctx,
-		`INSERT INTO executions (id, project_id, task_id, agent_id, executor_type, command, working_directory, env, status, started_at, finished_at, exit_code, stdout_path, stderr_path, error_message, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		e.ID, e.ProjectID, ptr(e.TaskID), e.AgentID, e.ExecutorType, e.Command, e.WorkingDirectory, envRaw,
+		`INSERT INTO executions (id, project_id, task_id, agent_id, agent_role, executor_type, origin, command, working_directory, env, status, started_at, finished_at, exit_code, stdout_path, stderr_path, error_message, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		e.ID, e.ProjectID, ptr(e.TaskID), e.AgentID, e.AgentRole, e.ExecutorType, e.Origin, e.Command, e.WorkingDirectory, envRaw,
 		"pending", nil, nil, nil, e.StdoutPath, e.StderrPath, e.ErrorMessage, formatTime(e.CreatedAt))
 	return err
 }
@@ -88,6 +88,46 @@ func (r *ExecutionRepo) List(ctx context.Context, projectID *string) ([]model.Ex
 	}
 	query += " ORDER BY created_at ASC"
 	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []model.Execution
+	for rows.Next() {
+		var e model.Execution
+		if err := scanExecution(rows, &e); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// ListByTask returns executions of a task ordered by creation time.
+func (r *ExecutionRepo) ListByTask(ctx context.Context, taskID string) ([]model.Execution, error) {
+	rows, err := r.db.QueryContext(ctx,
+		"SELECT "+executionColumns+" FROM executions WHERE task_id = ? ORDER BY created_at ASC", taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []model.Execution
+	for rows.Next() {
+		var e model.Execution
+		if err := scanExecution(rows, &e); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// ListActive returns executions in a state that still may be running.
+func (r *ExecutionRepo) ListActive(ctx context.Context) ([]model.Execution, error) {
+	rows, err := r.db.QueryContext(ctx,
+		"SELECT "+executionColumns+" FROM executions WHERE status IN ('pending','running','starting') ORDER BY created_at ASC")
 	if err != nil {
 		return nil, err
 	}

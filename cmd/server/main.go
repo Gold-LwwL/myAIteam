@@ -64,7 +64,7 @@ func main() {
 	logger := logging.NewWithWriter(cfg.Logging.Level, cfg.Logging.Format, logWriter)
 	logger.Info("config loaded",
 		"config", *configPath,
-		"server_addr", cfg.Server.Host + ":" + strconv.Itoa(cfg.Server.Port),
+		"server_addr", cfg.Server.Host+":"+strconv.Itoa(cfg.Server.Port),
 		"database_path", cfg.Database.Path,
 	)
 
@@ -115,25 +115,32 @@ func main() {
 	execManager.Register(executor.NewClaudeExecutor())
 	execManager.Register(executor.NewCodexExecutor())
 	execManager.Register(executor.NewHermesExecutor())
+	taskService := service.NewTaskService(db)
+	eventService := service.NewEventService(db)
 	executionService := service.NewExecutionService(db)
 	executionService.SetManager(execManager)
 	executionService.SetDefaultTimeout(cfg.Executor.DefaultTimeout)
+
+	dispatcher := service.NewDispatcher(db, taskService, executionService, eventService,
+		execManager, cfg.Dispatcher.PollInterval, cfg.Dispatcher.MaxAttempts,
+		cfg.Dispatcher.DefaultTimeout, logger.Logger)
+	taskService.SetNotifier(dispatcher.Notify)
 
 	services := &handlers.Services{
 		Projects:     service.NewProjectService(db),
 		Requirements: service.NewRequirementService(db),
 		Agents:       service.NewAgentService(db),
-		Tasks:      service.NewTaskService(db),
-		Bugs:       service.NewBugService(db),
-		Messages:   service.NewMessageService(db),
-		Tests:      service.NewTestService(db),
-		Reviews:    service.NewReviewService(db),
-		Artifacts:  service.NewArtifactService(db, cfg.Storage.Root),
-		Events:     service.NewEventService(db),
-		Executions: executionService,
-		Scheduler:  service.NewSchedulerService(db),
-		System:     service.NewSystemService(db),
-		Tokens:     tokenService,
+		Tasks:        taskService,
+		Bugs:         service.NewBugService(db),
+		Messages:     service.NewMessageService(db),
+		Tests:        service.NewTestService(db),
+		Reviews:      service.NewReviewService(db),
+		Artifacts:    service.NewArtifactService(db, cfg.Storage.Root),
+		Events:       eventService,
+		Executions:   executionService,
+		Scheduler:    service.NewSchedulerService(db),
+		System:       service.NewSystemService(db),
+		Tokens:       tokenService,
 	}
 	httpHandler := handlers.NewHandler(services)
 
@@ -141,16 +148,27 @@ func main() {
 		Projects:     services.Projects,
 		Requirements: services.Requirements,
 		Agents:       services.Agents,
-		Tasks:      services.Tasks,
-		Bugs:       services.Bugs,
-		Messages:   services.Messages,
-		Tests:      services.Tests,
-		Reviews:    services.Reviews,
-		Events:     services.Events,
-		Executions: services.Executions,
-		Scheduler:  services.Scheduler,
+		Tasks:        services.Tasks,
+		Bugs:         services.Bugs,
+		Messages:     services.Messages,
+		Tests:        services.Tests,
+		Reviews:      services.Reviews,
+		Events:       services.Events,
+		Executions:   services.Executions,
+		Scheduler:    services.Scheduler,
 	}
 	mcpServer := mcp.New(mcpServices, logger.Logger)
+
+	// In-process task execution dispatcher: consumes TASK_EXECUTION_REQUESTED
+	// events, launches the Agent adapter and feeds results back to the task.
+	// It runs in both HTTP and stdio modes so MCP can trigger executions too.
+	if cfg.Dispatcher.Enabled {
+		if err := dispatcher.Start(context.Background()); err != nil {
+			logger.Error("dispatcher start failed", "error", err)
+			os.Exit(1)
+		}
+		defer dispatcher.Stop()
+	}
 
 	// stdio mode: local Agent connects over stdin/stdout.
 	if stdioMode {

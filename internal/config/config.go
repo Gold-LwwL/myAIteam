@@ -12,13 +12,14 @@ import (
 
 // Config is the top level configuration object.
 type Config struct {
-	Server   ServerConfig   `toml:"server"`
-	Database DatabaseConfig `toml:"database"`
-	Storage  StorageConfig  `toml:"storage"`
-	Auth     AuthConfig     `toml:"auth"`
-	MCP      MCPConfig      `toml:"mcp"`
-	Executor ExecutorConfig `toml:"executor"`
-	Logging  LoggingConfig  `toml:"logging"`
+	Server     ServerConfig     `toml:"server"`
+	Database   DatabaseConfig   `toml:"database"`
+	Storage    StorageConfig    `toml:"storage"`
+	Auth       AuthConfig       `toml:"auth"`
+	MCP        MCPConfig        `toml:"mcp"`
+	Executor   ExecutorConfig   `toml:"executor"`
+	Dispatcher DispatcherConfig `toml:"dispatcher"`
+	Logging    LoggingConfig    `toml:"logging"`
 }
 
 // ServerConfig controls the HTTP server timeouts and address.
@@ -52,9 +53,9 @@ type AuthConfig struct {
 
 // MCPConfig controls the MCP server transports.
 type MCPConfig struct {
-	Enabled         bool `toml:"enabled"`
-	StreamableHTTP  bool `toml:"streamable_http"`
-	Stdio           bool `toml:"stdio"`
+	Enabled        bool `toml:"enabled"`
+	StreamableHTTP bool `toml:"streamable_http"`
+	Stdio          bool `toml:"stdio"`
 }
 
 // ExecutorConfig controls external agent process execution.
@@ -62,6 +63,16 @@ type ExecutorConfig struct {
 	Enabled        bool          `toml:"enabled"`
 	DefaultTimeout time.Duration `toml:"default_timeout"`
 	MaxConcurrent  int           `toml:"max_concurrent"`
+}
+
+// DispatcherConfig controls the in-process Task->Executor dispatcher. The
+// dispatcher consumes persisted TASK_EXECUTION_REQUESTED events, creates
+// Execution records and launches the configured executor adapter.
+type DispatcherConfig struct {
+	Enabled        bool          `toml:"enabled"`
+	PollInterval   time.Duration `toml:"poll_interval"`
+	MaxAttempts    int           `toml:"max_attempts"`
+	DefaultTimeout time.Duration `toml:"default_timeout"`
 }
 
 // LoggingConfig controls the slog level and format.
@@ -94,7 +105,13 @@ func Default() *Config {
 		Auth:     AuthConfig{Enabled: true},
 		MCP:      MCPConfig{Enabled: true, StreamableHTTP: true, Stdio: true},
 		Executor: ExecutorConfig{Enabled: true, DefaultTimeout: 3600 * time.Second, MaxConcurrent: 2},
-		Logging:  LoggingConfig{Level: "info", Format: "text"},
+		Dispatcher: DispatcherConfig{
+			Enabled:        true,
+			PollInterval:   5 * time.Second,
+			MaxAttempts:    3,
+			DefaultTimeout: 3600 * time.Second,
+		},
+		Logging: LoggingConfig{Level: "info", Format: "text"},
 	}
 }
 
@@ -196,6 +213,19 @@ func applyDefaults(cfg, src *Config) {
 		}
 	}
 
+	if src.Dispatcher.Enabled || src.Dispatcher.PollInterval > 0 || src.Dispatcher.MaxAttempts != 0 || src.Dispatcher.DefaultTimeout > 0 {
+		cfg.Dispatcher.Enabled = src.Dispatcher.Enabled || cfg.Dispatcher.Enabled
+		if src.Dispatcher.PollInterval > 0 {
+			cfg.Dispatcher.PollInterval = src.Dispatcher.PollInterval
+		}
+		if src.Dispatcher.MaxAttempts > 0 {
+			cfg.Dispatcher.MaxAttempts = src.Dispatcher.MaxAttempts
+		}
+		if src.Dispatcher.DefaultTimeout > 0 {
+			cfg.Dispatcher.DefaultTimeout = src.Dispatcher.DefaultTimeout
+		}
+	}
+
 	if src.Logging.Level != "" {
 		cfg.Logging.Level = src.Logging.Level
 	}
@@ -259,6 +289,16 @@ func (c *Config) Validate() error {
 	}
 	if c.Executor.DefaultTimeout <= 0 {
 		return fmt.Errorf("executor.default_timeout must be positive")
+	}
+
+	if c.Dispatcher.PollInterval <= 0 {
+		return fmt.Errorf("dispatcher.poll_interval must be positive")
+	}
+	if c.Dispatcher.MaxAttempts < 1 {
+		return fmt.Errorf("dispatcher.max_attempts must be at least 1")
+	}
+	if c.Dispatcher.DefaultTimeout <= 0 {
+		return fmt.Errorf("dispatcher.default_timeout must be positive")
 	}
 
 	switch c.Logging.Level {

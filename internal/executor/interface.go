@@ -13,6 +13,7 @@ type ExecutionRequest struct {
 	ProjectID        string
 	TaskID           *string
 	AgentID          string
+	AgentRole        string
 	ExecutorType     string
 	Command          string
 	Args             []string

@@ -29,15 +29,15 @@ func newTestStack(t *testing.T) (*sdkmcp.ClientSession, *Services) {
 	services := &Services{
 		Projects:     service.NewProjectService(db),
 		Requirements: service.NewRequirementService(db),
-		Agents:     service.NewAgentService(db),
-		Tasks:      service.NewTaskService(db),
-		Bugs:       service.NewBugService(db),
-		Messages:   service.NewMessageService(db),
-		Tests:      service.NewTestService(db),
-		Reviews:    service.NewReviewService(db),
-		Events:     service.NewEventService(db),
-		Executions: service.NewExecutionService(db),
-		Scheduler:  service.NewSchedulerService(db),
+		Agents:       service.NewAgentService(db),
+		Tasks:        service.NewTaskService(db),
+		Bugs:         service.NewBugService(db),
+		Messages:     service.NewMessageService(db),
+		Tests:        service.NewTestService(db),
+		Reviews:      service.NewReviewService(db),
+		Events:       service.NewEventService(db),
+		Executions:   service.NewExecutionService(db),
+		Scheduler:    service.NewSchedulerService(db),
 	}
 	server := New(services, slog.Default())
 
@@ -210,6 +210,10 @@ func TestMCPReviewTools(t *testing.T) {
 	task := call[taskView](t, ctx, cs, "create_task", map[string]any{
 		"project_id": project.ID, "title": "reviewed work", "task_type": "DEVELOPMENT",
 	})
+	// Reviews require a submitted task, so run the task lifecycle first.
+	call[taskView](t, ctx, cs, "claim_task", map[string]any{"task_id": task.ID, "agent_id": dev.ID})
+	call[taskView](t, ctx, cs, "start_task", map[string]any{"id": task.ID})
+	call[taskView](t, ctx, cs, "submit_result", map[string]any{"task_id": task.ID, "summary": "done"})
 
 	// Development agents may not be the final approver. Tool-level failures are
 	// reported through IsError rather than a transport error.
@@ -259,8 +263,8 @@ func TestMCPRequirementTools(t *testing.T) {
 }
 
 type requirementView struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
+	ID     string `json:"id"`
+	Title  string `json:"title"`
 	Status string `json:"status"`
 }
 

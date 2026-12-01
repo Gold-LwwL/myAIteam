@@ -82,8 +82,11 @@ func NewRouter(logger *logging.Logger, deps Deps, require func(http.Handler) htt
 		ch.Post("/tasks/{id}/approve", h.ApproveTask)
 		ch.Post("/tasks/{id}/reject", h.RejectTask)
 		ch.Post("/tasks/{id}/cancel", h.CancelTask)
+		ch.Post("/tasks/{id}/execute", h.ExecuteTask)
 		ch.Get("/tasks/{id}/dependencies", h.GetTaskDependencies)
 		ch.Post("/tasks/{id}/dependencies", h.AddTaskDependency)
+		ch.Get("/tasks/{id}/context", h.GetTaskContext)
+		ch.Get("/tasks/{id}/executions", h.ListTaskExecutions)
 
 		ch.Get("/scheduler/ready", h.ListReadyTasks)
 		ch.Post("/scheduler/auto-assign", h.AutoAssign)

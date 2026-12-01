@@ -28,7 +28,7 @@ Streamable HTTP 客户端需要携带 `Authorization: Bearer <token>`，Token �
 - Project：create_project / get_project / list_projects / get_project_status
 - Requirement：create_requirement / get_requirement / list_requirements
 - Agent：register_agent / agent_heartbeat / get_agent_info / get_my_tasks / get_my_messages
-- Task：create_task / assign_task / claim_task / release_task / start_task / report_progress / submit_result / get_task / list_tasks / get_task_dependencies
+- Task：create_task / assign_task / claim_task / release_task / start_task / report_progress / submit_result / request_task_execution / cancel_task_execution / get_task / get_task_context / list_task_executions / list_tasks / get_task_dependencies
 - Bug：create_bug / get_bug / list_bugs / assign_bug / report_bug_fixed / reopen_bug
 - Test：create_test_plan / submit_test_report / get_test_report
 - Review：submit_review / get_review
@@ -70,7 +70,7 @@ acceptance_test
 - Project：create_project / get_project / list_projects / get_project_status
 - Requirement：create_requirement / get_requirement / list_requirements
 - Agent：register_agent / agent_heartbeat / get_agent_info / get_my_tasks / get_my_messages
-- Task：create_task / assign_task / claim_task / release_task / start_task / report_progress / submit_result / get_task / list_tasks / get_task_dependencies
+- Task：create_task / assign_task / claim_task / release_task / start_task / report_progress / submit_result / request_task_execution / cancel_task_execution / get_task / get_task_context / list_task_executions / list_tasks / get_task_dependencies
 - Bug：create_bug / get_bug / list_bugs / assign_bug / report_bug_fixed / reopen_bug
 - Review：submit_review / get_review
 - Test：create_test_plan / submit_test_report / get_test_report

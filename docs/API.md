@@ -100,7 +100,10 @@
 | POST | `/api/v1/tasks/{id}/submit` | TASK_UPDATE | 提交结果 |
 | POST | `/api/v1/tasks/{id}/approve` | TASK_APPROVE | 批准完成 |
 | POST | `/api/v1/tasks/{id}/reject` | TASK_UPDATE | 退回返工 |
-| POST | `/api/v1/tasks/{id}/cancel` | TASK_UPDATE | 取消 |
+| POST | `/api/v1/tasks/{id}/cancel` | TASK_UPDATE | 取消任务，并同时取消其运行中的 Execution |
+| POST | `/api/v1/tasks/{id}/execute` | EXECUTION_CREATE | 提交自动执行请求（异步；记录 `TASK_EXECUTION_REQUESTED` 事件并唤醒 Dispatcher） |
+| GET | `/api/v1/tasks/{id}/context` | TASK_READ | 查询任务的完整执行上下文（task/project/agent/dependencies/messages/reviews/bugs/git/artifacts/execution_history/acceptance_criteria） |
+| GET | `/api/v1/tasks/{id}/executions` | TASK_READ | 查询任务的历史 Execution（保留全部重试记录） |
 | GET | `/api/v1/tasks/{id}/dependencies` | TASK_READ | 查询依赖 |
 | POST | `/api/v1/tasks/{id}/dependencies` | TASK_CREATE | 新增依赖（body: `depends_on_task_id`） |
 

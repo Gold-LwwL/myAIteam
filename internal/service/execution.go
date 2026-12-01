@@ -65,6 +65,12 @@ func (s *ExecutionService) CreateExecution(ctx context.Context, in CreateExecuti
 		if strings.TrimSpace(in.Command) == "" && strings.TrimSpace(in.Prompt) == "" {
 			return model.Execution{}, &TxError{"command or prompt must not be empty"}
 		}
+		agentRole := ""
+		if in.AgentID != "" {
+			if agent, err := newAgentRepo(tx).Get(ctx, in.AgentID); err == nil {
+				agentRole = agent.Role
+			}
+		}
 		auditCommand := in.Command
 		if len(in.Args) > 0 {
 			auditCommand = strings.TrimSpace(auditCommand + " " + strings.Join(in.Args, " "))
@@ -74,6 +80,8 @@ func (s *ExecutionService) CreateExecution(ctx context.Context, in CreateExecuti
 			ProjectID:        in.ProjectID,
 			TaskID:           in.TaskID,
 			AgentID:          in.AgentID,
+			AgentRole:        agentRole,
+			Origin:           "manual",
 			ExecutorType:     strings.ToUpper(in.ExecutorType),
 			Command:          auditCommand,
 			WorkingDirectory: in.WorkingDirectory,
@@ -83,8 +91,16 @@ func (s *ExecutionService) CreateExecution(ctx context.Context, in CreateExecuti
 		if err := newExecutionRepo(tx).Create(ctx, &exec); err != nil {
 			return model.Execution{}, err
 		}
-		return exec, emitEvent(ctx, tx, &in.ProjectID, "EXECUTION_CREATED", "EXECUTION", exec.ID,
-			jsonMarshal(exec))
+		eventMeta := eventMeta{ExecutionID: &exec.ID, ActorType: "system"}
+		if exec.TaskID != nil {
+			eventMeta.TaskID = exec.TaskID
+		}
+		if in.AgentID != "" {
+			agentID := in.AgentID
+			eventMeta.AgentID = &agentID
+		}
+		return exec, emitEventMeta(ctx, tx, &in.ProjectID, "EXECUTION_CREATED", "EXECUTION", exec.ID,
+			jsonMarshal(exec), eventMeta)
 	})
 	if err != nil {
 		return nil, err
@@ -176,4 +192,113 @@ func (s *ExecutionService) GetExecutionLogs(ctx context.Context, id string) ([]s
 		}
 	}
 	return lines, nil
+}
+
+// TaskExecutionInput describes an execution created from a task.
+type TaskExecutionInput struct {
+	ProjectID        string
+	TaskID           string
+	AgentID          string
+	AgentRole        string
+	ExecutorType     string
+	Command          string
+	Args             []string
+	Prompt           string
+	WorkingDirectory string
+	Env              []string
+	Timeout          time.Duration
+}
+
+// CreateTaskExecution atomically creates an execution bound to a task when no
+// execution is already running, then starts it through the configured
+// executor manager. It does not update the task status; the dispatcher does
+// that in the callback.
+func (s *ExecutionService) CreateTaskExecution(ctx context.Context, in TaskExecutionInput) (*model.Execution, bool, error) {
+	var exec model.Execution
+	err := runTx(ctx, s.db, func(ctx context.Context, tx repository.DBTX) error {
+		active, err := newExecutionRepo(tx).ListByTask(ctx, in.TaskID)
+		if err != nil {
+			return err
+		}
+		for _, e := range active {
+			if e.Status == "pending" || e.Status == "running" || e.Status == "starting" {
+				return &TxError{"task already has a running execution"}
+			}
+		}
+		exec = model.Execution{
+			ID:               id.New(),
+			ProjectID:        in.ProjectID,
+			TaskID:           &in.TaskID,
+			AgentID:          in.AgentID,
+			AgentRole:        in.AgentRole,
+			Origin:           "dispatcher",
+			ExecutorType:     strings.ToUpper(in.ExecutorType),
+			Command:          in.Command,
+			WorkingDirectory: in.WorkingDirectory,
+			Env:              in.Env,
+			Status:           "pending",
+		}
+		if err := newExecutionRepo(tx).Create(ctx, &exec); err != nil {
+			return err
+		}
+		eventMeta := eventMeta{
+			ExecutionID: &exec.ID, TaskID: &in.TaskID, AgentID: &in.AgentID, ActorType: "system",
+		}
+		return emitEventMeta(ctx, tx, &in.ProjectID, "EXECUTION_CREATED", "EXECUTION", exec.ID,
+			jsonMarshal(exec), eventMeta)
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	if s.manager == nil {
+		return nil, false, &TxError{"executor manager is not configured"}
+	}
+	timeout := in.Timeout
+	if timeout <= 0 {
+		timeout = s.defaultTimeout
+	}
+	req := executor.ExecutionRequest{
+		ExecutionID:      exec.ID,
+		ProjectID:        exec.ProjectID,
+		TaskID:           exec.TaskID,
+		AgentID:          exec.AgentID,
+		AgentRole:        exec.AgentRole,
+		ExecutorType:     exec.ExecutorType,
+		Command:          exec.Command,
+		Args:             in.Args,
+		Prompt:           in.Prompt,
+		WorkingDirectory: exec.WorkingDirectory,
+		Env:              exec.Env,
+		Timeout:          timeout,
+	}
+	if err := s.manager.Submit(req); err != nil {
+		if finalizeErr := newExecutionRepo(s.db).Finalize(ctx, exec.ID, "failed", nil, nil, -1, "", "", err.Error()); finalizeErr != nil {
+			return nil, false, finalizeErr
+		}
+		eventMeta := eventMeta{ExecutionID: &exec.ID, TaskID: exec.TaskID, ActorType: "system"}
+		_ = emitEventMeta(context.Background(), s.db, &in.ProjectID, "EXECUTION_FAILED", "EXECUTION", exec.ID,
+			jsonMarshal(map[string]string{"error": err.Error()}), eventMeta)
+		return nil, false, err
+	}
+	return &exec, true, nil
+}
+
+// CancelActiveByTask cancels every active (pending/running/starting) execution
+// of a task and returns how many were cancelled.
+func (s *ExecutionService) CancelActiveByTask(ctx context.Context, taskID string) (int, error) {
+	execs, err := newExecutionRepo(s.db).ListByTask(ctx, taskID)
+	if err != nil {
+		return 0, err
+	}
+	var count int
+	for _, e := range execs {
+		if e.Status != "pending" && e.Status != "running" && e.Status != "starting" {
+			continue
+		}
+		if _, err := s.CancelExecution(ctx, e.ID); err != nil {
+			return count, err
+		}
+		count++
+	}
+	return count, nil
 }

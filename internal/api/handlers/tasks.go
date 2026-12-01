@@ -8,14 +8,14 @@ import (
 )
 
 type createTaskRequest struct {
-	ProjectID   string `json:"project_id"`
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	TaskType    string `json:"task_type"`
-	Priority    string `json:"priority"`
+	ProjectID    string `json:"project_id"`
+	Title        string `json:"title"`
+	Description  string `json:"description"`
+	TaskType     string `json:"task_type"`
+	Priority     string `json:"priority"`
 	ParentTaskID string `json:"parent_task_id"`
-	Deadline    string `json:"deadline"`
-	CreatedBy   string `json:"created_by"`
+	Deadline     string `json:"deadline"`
+	CreatedBy    string `json:"created_by"`
 }
 
 type updateTaskRequest struct {
@@ -28,12 +28,12 @@ type updateTaskRequest struct {
 }
 
 type submitTaskRequest struct {
-	Summary       string   `json:"summary"`
-	ChangedFiles  []string `json:"changed_files"`
-	GitCommit     string   `json:"git_commit"`
-	TestResults   []string `json:"test_results"`
-	Artifacts     []string `json:"artifacts"`
-	Notes         string   `json:"notes"`
+	Summary      string   `json:"summary"`
+	ChangedFiles []string `json:"changed_files"`
+	GitCommit    string   `json:"git_commit"`
+	TestResults  []string `json:"test_results"`
+	Artifacts    []string `json:"artifacts"`
+	Notes        string   `json:"notes"`
 }
 
 type dependencyRequest struct {
@@ -269,6 +269,28 @@ func (h *Handler) CancelTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	// Cancelling a task must also stop any Agent process still running for it.
+	if h.Services.Executions != nil {
+		if _, cancelErr := h.Services.Executions.CancelActiveByTask(r.Context(), task.ID); cancelErr != nil {
+			writeError(w, cancelErr)
+			return
+		}
+	}
+	respondOK(w, task)
+}
+
+// ExecuteTask records a task execution request and wakes the dispatcher. The
+// HTTP request does not wait for the Agent CLI to finish.
+func (h *Handler) ExecuteTask(w http.ResponseWriter, r *http.Request) {
+	if !requirePerm(r, "EXECUTION_CREATE") {
+		permDenied(w, "EXECUTION_CREATE")
+		return
+	}
+	task, err := h.Services.Tasks.SubmitForExecution(r.Context(), idParam(r, "id"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
 	respondOK(w, task)
 }
 
@@ -303,4 +325,32 @@ func (h *Handler) AddTaskDependency(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respondOK(w, dep)
+}
+
+// GetTaskContext returns the full execution context for a task.
+func (h *Handler) GetTaskContext(w http.ResponseWriter, r *http.Request) {
+	if !requirePerm(r, "TASK_READ") {
+		permDenied(w, "TASK_READ")
+		return
+	}
+	ctx, err := h.Services.Tasks.TaskContext(r.Context(), idParam(r, "id"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	respondOK(w, ctx)
+}
+
+// ListTaskExecutions returns the execution history of a task.
+func (h *Handler) ListTaskExecutions(w http.ResponseWriter, r *http.Request) {
+	if !requirePerm(r, "TASK_READ") {
+		permDenied(w, "TASK_READ")
+		return
+	}
+	execs, err := h.Services.Tasks.ListTaskExecutions(r.Context(), idParam(r, "id"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	respondOK(w, execs)
 }

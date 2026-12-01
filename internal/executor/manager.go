@@ -29,6 +29,8 @@ type Manager struct {
 	cancels   map[string]context.CancelFunc
 	sem       chan struct{}
 	wg        sync.WaitGroup
+	onStart   func(ExecutionRequest)
+	onFinish  func(ExecutionRequest, *ExecutionResult)
 }
 
 // NewManager creates an executor manager. Output files are stored under baseDir.
@@ -56,6 +58,24 @@ func (m *Manager) Register(ex Executor) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.executors[strings.ToUpper(ex.Name())] = ex
+}
+
+// SetOnStart registers the callback invoked after an execution is marked
+// running and before the process starts. The dispatcher uses it to persist
+// EXECUTION_STARTED after the execution record exists.
+func (m *Manager) SetOnStart(f func(ExecutionRequest)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.onStart = f
+}
+
+// SetOnFinish registers the callback invoked after the execution's terminal
+// state is persisted. The dispatcher uses it to update the owning task and
+// write EXECUTION_* / TASK_* events in one transaction.
+func (m *Manager) SetOnFinish(f func(ExecutionRequest, *ExecutionResult)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.onFinish = f
 }
 
 // Lookup finds an executor by type name.
@@ -103,6 +123,9 @@ func (m *Manager) Submit(req ExecutionRequest) error {
 
 		started := time.Now().UTC()
 		_ = m.repo.UpdateStatus(context.Background(), req.ExecutionID, "running", &started, nil, nil)
+		if m.onStart != nil {
+			m.onStart(req)
+		}
 
 		res, err := ex.Execute(ctx, req)
 		finished := time.Now().UTC()
@@ -125,6 +148,9 @@ func (m *Manager) Submit(req ExecutionRequest) error {
 		}
 		_ = m.repo.Finalize(context.Background(), req.ExecutionID, res.Status, &started, &finished,
 			res.ExitCode, res.StdoutPath, res.StderrPath, res.ErrorMessage)
+		if m.onFinish != nil {
+			m.onFinish(req, res)
+		}
 	}()
 	return nil
 }

@@ -59,4 +59,18 @@
 - SQLite 采用单连接串行化以保证并发领取任务不重复分配；若后续需要更高并发读取，需调整连接池策略并重新验证。
 - MCP 官方 Go SDK 版本需在 Phase 4 实际验证接口；第一阶段未引入该依赖，避免过早锁定。
 - 各外部 CLI（Claude Code / Codex / Hermes）的官方命令行参数在 Phase 5 需基于实际安装版本核对，不允许凭空假设。
-- 日志当前输出到 stdout（JSON 或文本），后续如需结构化日志接入集中采集可平滑调整 internal/logging 封装。
+- 日志当前输出到 stdout（JSON 或文本），后续如需结构化日志采集可平滑调整 internal/logging 封装。
+
+## Executor / Task / Event 集成（2026-12-01）
+
+- 新增进程内 Dispatcher：消费持久化的 `TASK_EXECUTION_REQUESTED` 事件，自动创建 Execution 并启动 Agent Adapter；HTTP 与 MCP 共用同一 TaskService/Dispatcher。
+- 任务执行请求：`POST /api/v1/tasks/{id}/execute`；MCP `request_task_execution` / `cancel_task_execution`。
+- 执行结果回调：succeeded（`completed`）→ `submitted`；failed/timeout → `failed`（可重试）；cancelled → `assigned`；状态与事件在同一事务内写入。
+- 事件扩展：task_id / execution_id / agent_id / actor_type / actor_id，以及 dispatch_status / attempts / started_at；新增 `EXECUTION_STARTED/COMPLETED/FAILED/TIMEOUT/CANCELLED`、`REVIEW_CREATED`。
+- 任务上下文：`GET /api/v1/tasks/{id}/context`、MCP `get_task_context`，包含 project/agent/dependencies/messages/reviews/bugs/git/artifacts/execution_history/acceptance_criteria。
+- 并发与恢复：事件条件更新 claim + 创建 Execution 事务内检查同一任务无运行中执行；重启时恢复未处理事件、标记中断的执行失败；失败请求最终把任务置为可恢复的 failed。
+- 缺陷修复：D1（DEV 自审/自审绕过）、D2（任务进度持久化）、D3（Review 仅允许 submitted 任务）、D8（事件记录 Agent/Actor）。
+- 迁移：`0002_execution_task_event_extension.sql`；同时修复迁移记录逻辑，`schema_migrations` 现在真正写入已应用文件名，迁移可安全重复启动。
+- Mock CLI：`tests/mockcli`；集成测试：`tests/dispatcher`（正常/失败重试/超时/取消/重复事件/并发/重启恢复/上下文/MCP 触发）。
+- 验证结果：`go build ./...`、`go test ./...`、`go test -race ./...`、`go vet ./...` 全部通过。
+- 不在本次范围：D5（Bug close API）、D6（项目级 Token 隔离）；真实 Claude/Codex/Hermes 凭证下的端到端执行仍未验证（测试使用 Mock CLI 走真实 Executor Adapter）。

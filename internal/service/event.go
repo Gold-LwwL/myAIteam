@@ -32,3 +32,11 @@ func (s *EventService) Ack(ctx context.Context, id string) error {
 		return newEventRepo(tx).Ack(ctx, id)
 	})
 }
+
+// Emit persists an event in a transaction, including the dispatcher actor
+// and task/execution linkage fields.
+func (s *EventService) Emit(ctx context.Context, projectID *string, eventType, aggregateType, aggregateID, payload string, meta eventMeta) error {
+	return runTx(ctx, s.db, func(ctx context.Context, tx repository.DBTX) error {
+		return emitEventMeta(ctx, tx, projectID, eventType, aggregateType, aggregateID, payload, meta)
+	})
+}

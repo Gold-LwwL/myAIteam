@@ -67,6 +67,16 @@ func (r *ArtifactRepo) ListByBug(ctx context.Context, bugID string) ([]model.Art
 	return scanArtifactRows(rows)
 }
 
+// ListByTask returns artifacts attached to a task.
+func (r *ArtifactRepo) ListByTask(ctx context.Context, taskID string) ([]model.Artifact, error) {
+	rows, err := r.db.QueryContext(ctx,
+		"SELECT id, project_id, test_report_id, bug_id, task_id, artifact_type, filename, stored_path, size_bytes, content_type, created_at FROM artifacts WHERE task_id = ? ORDER BY created_at ASC", taskID)
+	if err != nil {
+		return nil, err
+	}
+	return scanArtifactRows(rows)
+}
+
 func scanArtifactRows(rows interface {
 	Next() bool
 	Scan(...any) error

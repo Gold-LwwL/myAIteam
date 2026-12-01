@@ -16,7 +16,7 @@ type TaskRepo struct {
 
 func NewTaskRepo(db DBTX) *TaskRepo { return &TaskRepo{db: db} }
 
-const taskColumns = `id, project_id, parent_task_id, title, description, task_type, priority, status, assigned_agent_id, created_by, created_at, updated_at, started_at, completed_at, deadline`
+const taskColumns = `id, project_id, parent_task_id, title, description, task_type, priority, status, progress, assigned_agent_id, assigned_role, assigned_at, created_by, created_at, updated_at, started_at, completed_at, deadline, acceptance_criteria`
 
 func fmtPtr(t *time.Time) any {
 	if t == nil {
@@ -26,18 +26,25 @@ func fmtPtr(t *time.Time) any {
 }
 
 func scanTask(row interface{ Scan(...any) error }, t *model.Task) error {
-	var parent, assigned, createdBy, started, completed, deadline *string
+	var parent, assigned, createdBy, started, completed, deadline, accepted, assignedRole, assignedAt *string
+	var progress *int64
 	var createdAt, updatedAt string
 	if err := row.Scan(
 		&t.ID, &t.ProjectID, &parent, &t.Title, &t.Description, &t.TaskType,
-		&t.Priority, &t.Status, &assigned, &createdBy, &createdAt, &updatedAt,
-		&started, &completed, &deadline,
+		&t.Priority, &t.Status, &progress, &assigned, &assignedRole, &assignedAt, &createdBy,
+		&createdAt, &updatedAt, &started, &completed, &deadline, &accepted,
 	); err != nil {
 		return err
 	}
 	t.ParentTaskID = parent
 	t.AssignedAgentID = assigned
 	t.CreatedBy = createdBy
+	t.AssignedRole = derefPtr(assignedRole)
+	t.AssignedAt = parsePtrTime(assignedAt)
+	t.AcceptanceCriteria = derefPtr(accepted)
+	if progress != nil {
+		t.Progress = int(*progress)
+	}
 	if started != nil {
 		var ts time.Time
 		if err := parseTime(*started, &ts); err != nil {
@@ -71,11 +78,11 @@ func (r *TaskRepo) Create(ctx context.Context, t *model.Task) error {
 	t.CreatedAt = now
 	t.UpdatedAt = now
 	_, err := r.db.ExecContext(ctx,
-		`INSERT INTO tasks (id, project_id, parent_task_id, title, description, task_type, priority, status, assigned_agent_id, created_by, created_at, updated_at, started_at, completed_at, deadline)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		t.ID, t.ProjectID, ptr(t.ParentTaskID), t.Title, t.Description, t.TaskType, t.Priority, string(t.Status),
-		ptr(t.AssignedAgentID), ptr(t.CreatedBy), formatTime(t.CreatedAt), formatTime(t.UpdatedAt),
-		fmtPtr(t.StartedAt), fmtPtr(t.CompletedAt), fmtPtr(t.Deadline))
+		`INSERT INTO tasks (id, project_id, parent_task_id, title, description, task_type, priority, status, progress, assigned_agent_id, assigned_role, assigned_at, created_by, created_at, updated_at, started_at, completed_at, deadline, acceptance_criteria)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		t.ID, t.ProjectID, ptr(t.ParentTaskID), t.Title, t.Description, t.TaskType, t.Priority, string(t.Status), t.Progress,
+		ptr(t.AssignedAgentID), t.AssignedRole, fmtPtr(t.AssignedAt), ptr(t.CreatedBy), formatTime(t.CreatedAt), formatTime(t.UpdatedAt),
+		fmtPtr(t.StartedAt), fmtPtr(t.CompletedAt), fmtPtr(t.Deadline), t.AcceptanceCriteria)
 	return err
 }
 
@@ -155,25 +162,36 @@ func (r *TaskRepo) Update(ctx context.Context, t *model.Task) error {
 	sets := []string{"updated_at = ?"}
 	args := []any{formatTime(nowUTC())}
 	if t.Title != "" {
-		sets = append(sets, "title = ?"); args = append(args, t.Title)
+		sets = append(sets, "title = ?")
+		args = append(args, t.Title)
 	}
 	if t.Description != "" {
-		sets = append(sets, "description = ?"); args = append(args, t.Description)
+		sets = append(sets, "description = ?")
+		args = append(args, t.Description)
 	}
 	if t.ParentTaskID != nil {
-		sets = append(sets, "parent_task_id = ?"); args = append(args, *t.ParentTaskID)
+		sets = append(sets, "parent_task_id = ?")
+		args = append(args, *t.ParentTaskID)
 	}
 	if t.AssignedAgentID != nil {
-		sets = append(sets, "assigned_agent_id = ?"); args = append(args, *t.AssignedAgentID)
+		sets = append(sets, "assigned_agent_id = ?")
+		args = append(args, *t.AssignedAgentID)
 	}
 	if t.StartedAt != nil {
-		sets = append(sets, "started_at = ?"); args = append(args, formatTime(*t.StartedAt))
+		sets = append(sets, "started_at = ?")
+		args = append(args, formatTime(*t.StartedAt))
 	}
 	if t.CompletedAt != nil {
-		sets = append(sets, "completed_at = ?"); args = append(args, formatTime(*t.CompletedAt))
+		sets = append(sets, "completed_at = ?")
+		args = append(args, formatTime(*t.CompletedAt))
 	}
 	if t.Deadline != nil {
-		sets = append(sets, "deadline = ?"); args = append(args, formatTime(*t.Deadline))
+		sets = append(sets, "deadline = ?")
+		args = append(args, formatTime(*t.Deadline))
+	}
+	if t.AcceptanceCriteria != "" {
+		sets = append(sets, "acceptance_criteria = ?")
+		args = append(args, t.AcceptanceCriteria)
 	}
 	if len(sets) > 1 {
 		args = append(args, t.ID)
@@ -249,6 +267,22 @@ func (r *TaskRepo) SetCompleted(ctx context.Context, id string) error {
 	return err
 }
 
+// SetProgress persists the current task progress percentage.
+func (r *TaskRepo) SetProgress(ctx context.Context, id string, progress int) error {
+	_, err := r.db.ExecContext(ctx,
+		"UPDATE tasks SET progress = ?, updated_at = ? WHERE id = ?",
+		progress, formatTime(nowUTC()), id)
+	return err
+}
+
+// SetAssignedIdentity records (or clears) the assigned role/timestamp.
+func (r *TaskRepo) SetAssignedIdentity(ctx context.Context, id, role string, at time.Time) error {
+	_, err := r.db.ExecContext(ctx,
+		"UPDATE tasks SET assigned_role = ?, assigned_at = ?, updated_at = ? WHERE id = ?",
+		role, formatTime(at), formatTime(nowUTC()), id)
+	return err
+}
+
 // AddDependency records taskID depends on dependsOnTaskID.
 func (r *TaskRepo) AddDependency(ctx context.Context, taskID, dependsOnTaskID string) error {
 	_, err := r.db.ExecContext(ctx,
@@ -307,4 +341,25 @@ func (r *TaskRepo) HasDependency(ctx context.Context, taskID, dependsOnTaskID st
 		"SELECT COUNT(*) FROM task_dependencies WHERE task_id = ? AND depends_on_task_id = ?",
 		taskID, dependsOnTaskID).Scan(&one)
 	return one > 0, err
+}
+
+// derefPtr returns the string pointed to by p, or "" when p is nil.
+func derefPtr(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}
+
+// parsePtrTime parses a stored RFC3339 string into time.Time, returning nil
+// when the value is empty.
+func parsePtrTime(p *string) *time.Time {
+	if p == nil || *p == "" {
+		return nil
+	}
+	var ts time.Time
+	if err := parseTime(*p, &ts); err != nil {
+		return nil
+	}
+	return &ts
 }

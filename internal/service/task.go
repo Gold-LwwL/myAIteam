@@ -14,10 +14,16 @@ import (
 // TaskService owns the task lifecycle, including the state machine, task
 // dependencies and submission results.
 type TaskService struct {
-	db *database.DB
+	db       *database.DB
+	notifier func() // wakes the in-process dispatcher after a task execution request
 }
 
 func NewTaskService(db *database.DB) *TaskService { return &TaskService{db: db} }
+
+// SetNotifier registers the function that wakes the dispatcher when a task
+// execution request has been persisted. HTTP and MCP both call this through
+// the same TaskService, so both transports share one execution path.
+func (s *TaskService) SetNotifier(f func()) { s.notifier = f }
 
 var taskTypes = map[string]bool{
 	"REQUIREMENT": true, "DESIGN": true, "DEVELOPMENT": true, "CODE_REVIEW": true,
@@ -36,8 +42,8 @@ var taskTransitions = map[model.TaskStatus][]model.TaskStatus{
 	model.TaskPending:    {model.TaskAssigned, model.TaskBlocked, model.TaskCancelled},
 	model.TaskAssigned:   {model.TaskInProgress, model.TaskCancelled, model.TaskBlocked},
 	model.TaskInProgress: {model.TaskSubmitted, model.TaskFailed, model.TaskBlocked, model.TaskCancelled},
-	model.TaskSubmitted:  {model.TaskReviewing, model.TaskCompleted, model.TaskFailed, model.TaskBlocked},
-	model.TaskReviewing:  {model.TaskCompleted, model.TaskFailed, model.TaskBlocked},
+	model.TaskSubmitted:  {model.TaskReviewing, model.TaskTesting, model.TaskInProgress, model.TaskCompleted, model.TaskFailed, model.TaskBlocked},
+	model.TaskReviewing:  {model.TaskTesting, model.TaskInProgress, model.TaskCompleted, model.TaskFailed, model.TaskBlocked},
 	model.TaskTesting:    {model.TaskCompleted, model.TaskFailed, model.TaskBlocked},
 	model.TaskBlocked:    {model.TaskInProgress, model.TaskPending, model.TaskCancelled},
 	model.TaskFailed:     {model.TaskInProgress, model.TaskPending, model.TaskCancelled},
@@ -55,23 +61,25 @@ func canTransition(from, to model.TaskStatus) bool {
 }
 
 type CreateTaskInput struct {
-	ProjectID    string
-	Title        string
-	Description  string
-	TaskType     string
-	Priority     string
-	ParentTaskID *string
-	Deadline     *time.Time
-	CreatedBy    *string
+	ProjectID          string
+	Title              string
+	Description        string
+	AcceptanceCriteria string
+	TaskType           string
+	Priority           string
+	ParentTaskID       *string
+	Deadline           *time.Time
+	CreatedBy          *string
 }
 
 type UpdateTaskInput struct {
-	Title        string
-	Description  string
-	ParentTaskID *string
-	TaskType     string
-	Priority     string
-	Deadline     *time.Time
+	Title              string
+	Description        string
+	AcceptanceCriteria *string
+	ParentTaskID       *string
+	TaskType           string
+	Priority           string
+	Deadline           *time.Time
 }
 
 // SubmitResultInput is the payload submitted when a task is finished. Submitting
@@ -105,16 +113,17 @@ func (s *TaskService) Create(ctx context.Context, in CreateTaskInput) (*model.Ta
 			return model.Task{}, &TxError{"unknown task priority"}
 		}
 		task := model.Task{
-			ID:           id.New(),
-			ProjectID:    in.ProjectID,
-			Title:        in.Title,
-			Description:  in.Description,
-			TaskType:     strings.ToUpper(in.TaskType),
-			Priority:     priority,
-			Status:       model.TaskPending,
-			ParentTaskID: in.ParentTaskID,
-			CreatedBy:    in.CreatedBy,
-			Deadline:     in.Deadline,
+			ID:                 id.New(),
+			ProjectID:          in.ProjectID,
+			Title:              in.Title,
+			Description:        in.Description,
+			AcceptanceCriteria: in.AcceptanceCriteria,
+			TaskType:           strings.ToUpper(in.TaskType),
+			Priority:           priority,
+			Status:             model.TaskPending,
+			ParentTaskID:       in.ParentTaskID,
+			CreatedBy:          in.CreatedBy,
+			Deadline:           in.Deadline,
 		}
 		if err := newTaskRepo(tx).Create(ctx, &task); err != nil {
 			return model.Task{}, err
@@ -153,6 +162,9 @@ func (s *TaskService) Update(ctx context.Context, id string, in UpdateTaskInput)
 	if in.Description != "" {
 		updated.Description = in.Description
 	}
+	if in.AcceptanceCriteria != nil {
+		updated.AcceptanceCriteria = *in.AcceptanceCriteria
+	}
 	if in.ParentTaskID != nil {
 		updated.ParentTaskID = in.ParentTaskID
 	}
@@ -186,7 +198,8 @@ func (s *TaskService) Assign(ctx context.Context, id, agentID string) (*model.Ta
 		if err != nil {
 			return model.Task{}, err
 		}
-		if _, err := newAgentRepo(tx).Get(ctx, agentID); err != nil {
+		agent, err := newAgentRepo(tx).Get(ctx, agentID)
+		if err != nil {
 			return model.Task{}, err
 		}
 		if task.Status != model.TaskPending {
@@ -195,8 +208,14 @@ func (s *TaskService) Assign(ctx context.Context, id, agentID string) (*model.Ta
 		if err := newTaskRepo(tx).SetAssignedAgent(ctx, id, agentID, model.TaskAssigned); err != nil {
 			return model.Task{}, err
 		}
+		assignedAt := time.Now().UTC()
+		if err := newTaskRepo(tx).SetAssignedIdentity(ctx, id, agent.Role, assignedAt); err != nil {
+			return model.Task{}, err
+		}
 		task.Status = model.TaskAssigned
 		task.AssignedAgentID = &agentID
+		task.AssignedRole = agent.Role
+		task.AssignedAt = &assignedAt
 		return *task, emitEvent(ctx, tx, &task.ProjectID, "TASK_ASSIGNED", "TASK", id,
 			jsonMarshal(map[string]string{"agent_id": agentID}))
 	})
@@ -209,7 +228,8 @@ func (s *TaskService) Claim(ctx context.Context, id, agentID string) (*model.Tas
 		if err != nil {
 			return model.Task{}, err
 		}
-		if _, err := newAgentRepo(tx).Get(ctx, agentID); err != nil {
+		agent, err := newAgentRepo(tx).Get(ctx, agentID)
+		if err != nil {
 			return model.Task{}, err
 		}
 		if task.Status != model.TaskPending {
@@ -229,10 +249,17 @@ func (s *TaskService) Claim(ctx context.Context, id, agentID string) (*model.Tas
 		if !claimed {
 			return model.Task{}, &TxError{"task was already claimed by another agent"}
 		}
+		assignedAt := time.Now().UTC()
+		if err := newTaskRepo(tx).SetAssignedIdentity(ctx, id, agent.Role, assignedAt); err != nil {
+			return model.Task{}, err
+		}
 		task.Status = model.TaskAssigned
 		task.AssignedAgentID = &agentID
-		return *task, emitEvent(ctx, tx, &task.ProjectID, "TASK_CLAIMED", "TASK", id,
-			jsonMarshal(map[string]string{"agent_id": agentID}))
+		task.AssignedRole = agent.Role
+		task.AssignedAt = &assignedAt
+		return *task, emitEventMeta(ctx, tx, &task.ProjectID, "TASK_CLAIMED", "TASK", id,
+			jsonMarshal(map[string]string{"agent_id": agentID}),
+			eventMeta{TaskID: &id, AgentID: &agentID, ActorType: "agent", ActorID: &agentID})
 	})
 }
 
@@ -249,8 +276,12 @@ func (s *TaskService) Release(ctx context.Context, id string) (*model.Task, erro
 		if err := newTaskRepo(tx).ClearAssignment(ctx, id); err != nil {
 			return model.Task{}, err
 		}
+		if err := newTaskRepo(tx).SetAssignedIdentity(ctx, id, "", time.Now().UTC()); err != nil {
+			return model.Task{}, err
+		}
 		task.Status = model.TaskPending
 		task.AssignedAgentID = nil
+		task.AssignedRole = ""
 		return *task, emitEvent(ctx, tx, &task.ProjectID, "TASK_RELEASED", "TASK", id, "")
 	})
 }
@@ -270,11 +301,18 @@ func (s *TaskService) Progress(ctx context.Context, id string, percent int) (*mo
 		if task.Status != model.TaskInProgress {
 			return model.Task{}, &TxError{"progress can only be reported for an in_progress task"}
 		}
-		if err := newTaskRepo(tx).Update(ctx, &model.Task{ID: id}); err != nil {
+		if err := newTaskRepo(tx).SetProgress(ctx, id, percent); err != nil {
 			return model.Task{}, err
 		}
-		return *task, emitEvent(ctx, tx, &task.ProjectID, "TASK_PROGRESS", "TASK", id,
-			jsonMarshal(map[string]int{"percent": percent}))
+		task.Progress = percent
+		meta := eventMeta{TaskID: &id, ActorType: "system"}
+		if task.AssignedAgentID != nil {
+			meta.AgentID = task.AssignedAgentID
+			meta.ActorType = "agent"
+			meta.ActorID = task.AssignedAgentID
+		}
+		return *task, emitEventMeta(ctx, tx, &task.ProjectID, "TASK_PROGRESS", "TASK", id,
+			jsonMarshal(map[string]int{"percent": percent}), meta)
 	})
 }
 
@@ -292,8 +330,14 @@ func (s *TaskService) Submit(ctx context.Context, id string, result SubmitResult
 			return model.Task{}, err
 		}
 		task.Status = model.TaskSubmitted
-		return *task, emitEvent(ctx, tx, &task.ProjectID, "TASK_SUBMITTED", "TASK", id,
-			jsonMarshal(map[string]any{"result": result}))
+		meta := eventMeta{TaskID: &id, ActorType: "system"}
+		if task.AssignedAgentID != nil {
+			meta.AgentID = task.AssignedAgentID
+			meta.ActorType = "agent"
+			meta.ActorID = task.AssignedAgentID
+		}
+		return *task, emitEventMeta(ctx, tx, &task.ProjectID, "TASK_SUBMITTED", "TASK", id,
+			jsonMarshal(map[string]any{"result": result}), meta)
 	})
 }
 
@@ -484,4 +528,280 @@ func reachable(anchor string, deps []model.Dependency) map[string]bool {
 		}
 	}
 	return seen
+}
+
+// TaskContext is the full context assembled for an Agent when it executes a
+// task, so Claude/Codex/Hermes receive the real project and task data instead
+// of only a title.
+type TaskContext struct {
+	Task               *model.Task        `json:"task"`
+	Project            *model.Project     `json:"project"`
+	AssignedAgent      *model.Agent       `json:"assigned_agent"`
+	Dependencies       []model.Dependency `json:"dependencies"`
+	Messages           []model.Message    `json:"messages"`
+	Reviews            []model.Review     `json:"reviews"`
+	Bugs               []model.Bug        `json:"bugs"`
+	Git                GitContext         `json:"git"`
+	Artifacts          []model.Artifact   `json:"artifacts"`
+	ExecutionHistory   []model.Execution  `json:"execution_history"`
+	AcceptanceCriteria []string           `json:"acceptance_criteria"`
+}
+
+// GitContext holds the repository/git fields available to the Agent.
+type GitContext struct {
+	RepositoryURL    string `json:"repository_url"`
+	RepositoryPath   string `json:"repository_path"`
+	WorkingDirectory string `json:"working_directory"`
+}
+
+// TaskContext builds the execution context for a task.
+func (s *TaskService) TaskContext(ctx context.Context, taskID string) (*TaskContext, error) {
+	task, err := newTaskRepo(s.db).Get(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	project, err := newProjectRepo(s.db).Get(ctx, task.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	var assignedAgent *model.Agent
+	if task.AssignedAgentID != nil {
+		if agent, agentErr := newAgentRepo(s.db).Get(ctx, *task.AssignedAgentID); agentErr == nil {
+			assignedAgent = agent
+		}
+	}
+	deps, err := newTaskRepo(s.db).ListDependencies(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	messages, err := repository.NewMessageRepo(s.db).List(ctx, &task.ProjectID, nil, &taskID)
+	if err != nil {
+		return nil, err
+	}
+	reviews, err := repository.NewReviewRepo(s.db).ListByTask(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	bugs, err := repository.NewBugRepo(s.db).List(ctx, &task.ProjectID, "")
+	if err != nil {
+		return nil, err
+	}
+	var bugsOut []model.Bug
+	for _, b := range bugs {
+		if b.TaskID != nil && *b.TaskID == taskID {
+			bugsOut = append(bugsOut, b)
+		}
+	}
+	artifacts, err := repository.NewArtifactRepo(s.db).ListByTask(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	executions, err := repository.NewExecutionRepo(s.db).ListByTask(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	crit := []string{task.AcceptanceCriteria}
+	return &TaskContext{
+		Task:               task,
+		Project:            project,
+		AssignedAgent:      assignedAgent,
+		Dependencies:       deps,
+		Messages:           messages,
+		Reviews:            reviews,
+		Bugs:               bugsOut,
+		Git:                GitContext{RepositoryURL: project.RepositoryURL, RepositoryPath: project.RepositoryPath, WorkingDirectory: project.WorkingDirectory},
+		Artifacts:          artifacts,
+		ExecutionHistory:   executions,
+		AcceptanceCriteria: crit,
+	}, nil
+}
+
+// SubmitForExecution asks the task to start an Agent execution. It only
+// records the request and wakes the dispatcher; it does not start any CLI.
+func (s *TaskService) SubmitForExecution(ctx context.Context, taskID string) (*model.Task, error) {
+	var out model.Task
+	err := runTx(ctx, s.db, func(ctx context.Context, tx repository.DBTX) error {
+		task, err := newTaskRepo(tx).Get(ctx, taskID)
+		if err != nil {
+			return err
+		}
+		switch task.Status {
+		case model.TaskAssigned, model.TaskInProgress, model.TaskFailed:
+		default:
+			return &TxError{"only an assigned/in_progress/failed task can request execution"}
+		}
+		if task.AssignedAgentID == nil {
+			return &TxError{"task has no assigned agent"}
+		}
+		active, err := newExecutionRepo(tx).ListByTask(ctx, taskID)
+		if err != nil {
+			return err
+		}
+		for _, e := range active {
+			if e.Status == "pending" || e.Status == "running" || e.Status == "starting" {
+				return &TxError{"task already has a running execution"}
+			}
+		}
+		if task.Status == model.TaskAssigned || task.Status == model.TaskFailed {
+			if err := newTaskRepo(tx).SetStatus(ctx, taskID, model.TaskInProgress); err != nil {
+				return err
+			}
+		}
+		task.Status = model.TaskInProgress
+		if task.AssignedAgentID != nil {
+			if agent, err := newAgentRepo(tx).Get(ctx, *task.AssignedAgentID); err == nil {
+				task.AssignedRole = agent.Role
+			}
+		}
+		agentID := task.AssignedAgentID
+		agentIDValue := ""
+		if agentID != nil {
+			agentIDValue = *agentID
+		}
+		err = emitEventMeta(ctx, tx, &task.ProjectID, "TASK_EXECUTION_REQUESTED", "TASK", taskID,
+			jsonMarshal(map[string]string{"agent_id": agentIDValue, "task_type": task.TaskType, "task_title": task.Title}),
+			eventMeta{TaskID: &taskID, AgentID: agentID, ActorType: "system"})
+		if err != nil {
+			return err
+		}
+		out = *task
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	// Wake the dispatcher only after the request is committed.
+	if s.notifier != nil {
+		s.notifier()
+	}
+	return &out, nil
+}
+
+// SetAssignedRoleAt persists the role and assignment timestamp for a task.
+func (s *TaskService) SetAssignedRoleAt(ctx context.Context, taskID, role string, at time.Time) error {
+	return newTaskRepo(s.db).SetAssignedIdentity(ctx, taskID, role, at)
+}
+
+// ListTaskExecutions returns the execution history of a task.
+func (s *TaskService) ListTaskExecutions(ctx context.Context, taskID string) ([]model.Execution, error) {
+	return repository.NewExecutionRepo(s.db).ListByTask(ctx, taskID)
+}
+
+// ExecutionOutcome describes the outcome of one Agent process execution that
+// was started from a task, passed back to the task service.
+type ExecutionOutcome struct {
+	ExecutionID  string
+	TaskID       string
+	AgentID      string
+	AgentRole    string
+	Status       string // completed | failed | timeout | cancelled
+	ExitCode     int
+	ErrorMessage string
+}
+
+// HandleExecutionResult updates the owning task based on an execution
+// outcome and records the matching task/execution events in one transaction.
+func (s *TaskService) HandleExecutionResult(ctx context.Context, taskID string, outcome ExecutionOutcome) error {
+	_, err := runTxValue(ctx, s.db, func(ctx context.Context, tx repository.DBTX) (model.Task, error) {
+		task, err := newTaskRepo(tx).Get(ctx, taskID)
+		if err != nil {
+			return model.Task{}, err
+		}
+		switch outcome.Status {
+		case "completed":
+			if task.Status == model.TaskInProgress {
+				if err := newTaskRepo(tx).SetStatus(ctx, taskID, model.TaskSubmitted); err != nil {
+					return model.Task{}, err
+				}
+			}
+		case "failed":
+			if task.Status == model.TaskInProgress {
+				if err := newTaskRepo(tx).SetStatus(ctx, taskID, model.TaskFailed); err != nil {
+					return model.Task{}, err
+				}
+			}
+		case "timeout":
+			if task.Status == model.TaskInProgress {
+				if err := newTaskRepo(tx).SetStatus(ctx, taskID, model.TaskFailed); err != nil {
+					return model.Task{}, err
+				}
+			}
+		case "cancelled":
+			if task.Status == model.TaskInProgress {
+				if err := newTaskRepo(tx).SetStatus(ctx, taskID, model.TaskAssigned); err != nil {
+					return model.Task{}, err
+				}
+			}
+		}
+
+		payload := map[string]any{"execution_id": outcome.ExecutionID, "exit_code": outcome.ExitCode, "error": outcome.ErrorMessage}
+		taskMeta := eventMeta{
+			TaskID:      &taskID,
+			ExecutionID: &outcome.ExecutionID,
+			AgentID:     &outcome.AgentID,
+			ActorType:   "system",
+		}
+		if outcome.Status == "completed" {
+			taskEventType := "TASK_SUBMITTED"
+			taskPayload := jsonMarshal(map[string]any{"result": payload, "status": "submitted"})
+			if err := emitEventMeta(ctx, tx, &task.ProjectID, taskEventType, "TASK", taskID, taskPayload, taskMeta); err != nil {
+				return model.Task{}, err
+			}
+		} else if outcome.Status == "failed" || outcome.Status == "timeout" {
+			taskEventType := "TASK_FAILED"
+			taskPayload := jsonMarshal(map[string]any{"error": outcome.ErrorMessage})
+			if err := emitEventMeta(ctx, tx, &task.ProjectID, taskEventType, "TASK", taskID, taskPayload, taskMeta); err != nil {
+				return model.Task{}, err
+			}
+		}
+
+		executionEventType := map[string]string{
+			"completed": "EXECUTION_COMPLETED",
+			"failed":    "EXECUTION_FAILED",
+			"timeout":   "EXECUTION_TIMEOUT",
+			"cancelled": "EXECUTION_CANCELLED",
+		}[outcome.Status]
+		if executionEventType != "" {
+			if err := emitEventMeta(ctx, tx, &task.ProjectID, executionEventType, "EXECUTION", outcome.ExecutionID,
+				jsonMarshal(payload), taskMeta); err != nil {
+				return model.Task{}, err
+			}
+		}
+		return *task, nil
+	})
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+// SetProgress persists and records a task's progress percentage.
+func (s *TaskService) SetProgress(ctx context.Context, taskID string, percent int) (*model.Task, error) {
+	return s.Progress(ctx, taskID, percent)
+}
+
+// FailExecutionRequest marks an in-progress task failed after its execution
+// request could not be launched. It records TASK_FAILED without an execution
+// record so the task stays recoverable instead of hanging in in_progress.
+func (s *TaskService) FailExecutionRequest(ctx context.Context, taskID, reason string) error {
+	return runTx(ctx, s.db, func(ctx context.Context, tx repository.DBTX) error {
+		task, err := newTaskRepo(tx).Get(ctx, taskID)
+		if err != nil {
+			return err
+		}
+		if task.Status != model.TaskInProgress {
+			return nil
+		}
+		if err := newTaskRepo(tx).SetStatus(ctx, taskID, model.TaskFailed); err != nil {
+			return err
+		}
+		meta := eventMeta{TaskID: &taskID, ActorType: "system"}
+		if task.AssignedAgentID != nil {
+			meta.AgentID = task.AssignedAgentID
+			meta.ActorType = "agent"
+			meta.ActorID = task.AssignedAgentID
+		}
+		return emitEventMeta(ctx, tx, &task.ProjectID, "TASK_FAILED", "TASK", taskID,
+			jsonMarshal(map[string]string{"error": reason}), meta)
+	})
 }

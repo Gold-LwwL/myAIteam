@@ -78,8 +78,12 @@ func (s *Server) registerTools() {
 	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "start_task", Description: "开始任务"}, s.toolStartTask)
 	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "report_progress", Description: "汇报任务进度"}, s.toolReportProgress)
 	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "submit_result", Description: "提交任务结果（不等于完成）"}, s.toolSubmitResult)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "request_task_execution", Description: "请求自动执行任务（异步）"}, s.toolRequestTaskExecution)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "cancel_task_execution", Description: "取消任务及其运行中的执行"}, s.toolCancelTaskExecution)
 	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "get_task", Description: "查询任务"}, s.toolGetTask)
 	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "list_tasks", Description: "查询任务列表"}, s.toolListTasks)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "get_task_context", Description: "获取任务完整执行上下文"}, s.toolGetTaskContext)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "list_task_executions", Description: "查询任务执行历史"}, s.toolListTaskExecutions)
 	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "get_task_dependencies", Description: "查询任务依赖"}, s.toolGetTaskDependencies)
 
 	// Bug
@@ -574,4 +578,52 @@ func (s *Server) toolAckEvent(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 		return nil, statusOut{}, err
 	}
 	return nil, statusOut{Status: "acknowledged"}, nil
+}
+
+// ---- task execution context ------------------------------------------------
+
+func (s *Server) toolGetTaskContext(ctx context.Context, _ *sdkmcp.CallToolRequest, in idInput) (*sdkmcp.CallToolResult, service.TaskContext, error) {
+	taskCtx, err := s.services.Tasks.TaskContext(ctx, in.ID)
+	if err != nil {
+		s.logError("get_task_context", err)
+		return nil, service.TaskContext{}, err
+	}
+	return nil, *taskCtx, nil
+}
+
+func (s *Server) toolListTaskExecutions(ctx context.Context, _ *sdkmcp.CallToolRequest, in idInput) (*sdkmcp.CallToolResult, []model.Execution, error) {
+	execs, err := s.services.Tasks.ListTaskExecutions(ctx, in.ID)
+	if err != nil {
+		s.logError("list_task_executions", err)
+		return nil, nil, err
+	}
+	return nil, execs, nil
+}
+
+type taskIDInput struct {
+	TaskID string `json:"task_id" jsonschema:"任务 ID"`
+}
+
+func (s *Server) toolRequestTaskExecution(ctx context.Context, _ *sdkmcp.CallToolRequest, in taskIDInput) (*sdkmcp.CallToolResult, model.Task, error) {
+	task, err := s.services.Tasks.SubmitForExecution(ctx, in.TaskID)
+	if err != nil {
+		s.logError("request_task_execution", err)
+		return nil, model.Task{}, err
+	}
+	return nil, *task, nil
+}
+
+func (s *Server) toolCancelTaskExecution(ctx context.Context, _ *sdkmcp.CallToolRequest, in taskIDInput) (*sdkmcp.CallToolResult, model.Task, error) {
+	task, err := s.services.Tasks.Cancel(ctx, in.TaskID)
+	if err != nil {
+		s.logError("cancel_task_execution", err)
+		return nil, model.Task{}, err
+	}
+	if s.services.Executions != nil {
+		if _, err := s.services.Executions.CancelActiveByTask(ctx, task.ID); err != nil {
+			s.logError("cancel_task_execution", err)
+			return nil, model.Task{}, err
+		}
+	}
+	return nil, *task, nil
 }
