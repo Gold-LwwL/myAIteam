@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head>{{template "head" .}}</head>
+<body class="login-page">
+  <form class="login-card" method="post" action="/admin/login">
+    <h1>Project Center</h1>
+    <p class="muted">Admin sign in with an API token.</p>
+    {{if .Error}}<div class="flash error">{{.Error}}</div>{{end}}
+    <label>API Token
+      <input type="password" name="token" autocomplete="current-password" autofocus>
+    </label>
+    <button type="submit">Sign in</button>
+  </form>
+</body>
+</html>

@@ -230,6 +230,7 @@ type Services struct {
 	Projects     *service.ProjectService
 	Requirements *service.RequirementService
 	Agents       *service.AgentService
+	Roles        *service.RoleService
 	Tasks        *service.TaskService
 	Bugs       *service.BugService
 	Messages   *service.MessageService
@@ -287,7 +288,7 @@ func writeError(w http.ResponseWriter, err error) {
 // requirePerm checks the token holds the required permission, writing 403 on
 // failure.
 func requirePerm(r *http.Request, required string) bool {
-	tk, ok := auth.Principal(r)
+	tk, ok := auth.TokenFromRequest(r)
 	if !ok {
 		return false
 	}

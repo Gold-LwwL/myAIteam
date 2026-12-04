@@ -19,6 +19,7 @@ type Config struct {
 	MCP        MCPConfig        `toml:"mcp"`
 	Executor   ExecutorConfig   `toml:"executor"`
 	Dispatcher DispatcherConfig `toml:"dispatcher"`
+	Agent      AgentConfig      `toml:"agent"`
 	Logging    LoggingConfig    `toml:"logging"`
 }
 
@@ -75,6 +76,11 @@ type DispatcherConfig struct {
 	DefaultTimeout time.Duration `toml:"default_timeout"`
 }
 
+// AgentConfig controls manually connected agent presence.
+type AgentConfig struct {
+	HeartbeatTimeout time.Duration `toml:"heartbeat_timeout"`
+}
+
 // LoggingConfig controls the slog level and format.
 type LoggingConfig struct {
 	Level  string `toml:"level"`
@@ -111,6 +117,7 @@ func Default() *Config {
 			MaxAttempts:    3,
 			DefaultTimeout: 3600 * time.Second,
 		},
+		Agent:    AgentConfig{HeartbeatTimeout: 90 * time.Second},
 		Logging: LoggingConfig{Level: "info", Format: "text"},
 	}
 }
@@ -226,6 +233,10 @@ func applyDefaults(cfg, src *Config) {
 		}
 	}
 
+	if src.Agent.HeartbeatTimeout > 0 {
+		cfg.Agent.HeartbeatTimeout = src.Agent.HeartbeatTimeout
+	}
+
 	if src.Logging.Level != "" {
 		cfg.Logging.Level = src.Logging.Level
 	}
@@ -299,6 +310,10 @@ func (c *Config) Validate() error {
 	}
 	if c.Dispatcher.DefaultTimeout <= 0 {
 		return fmt.Errorf("dispatcher.default_timeout must be positive")
+	}
+
+	if c.Agent.HeartbeatTimeout <= 0 {
+		return fmt.Errorf("agent.heartbeat_timeout must be positive")
 	}
 
 	switch c.Logging.Level {

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>{{template "head" .}}</head>
+<body>
+  <div class="layout">
+    {{template "sidebar" .}}
+    <main class="content">
+      <h1>Events</h1>
+      <table class="table">
+        <thead><tr><th>Time</th><th>Type</th><th>Project</th><th>Agent</th><th>Aggregate</th><th>Payload</th></tr></thead>
+        <tbody>
+        {{range .Events}}
+          <tr><td>{{.CreatedAt}}</td><td>{{.EventType}}</td><td>{{.ProjectID}}</td><td>{{.AgentID}}</td><td>{{.AggregateID}}</td><td>{{.Payload}}</td></tr>
+        {{else}}<tr><td colspan="6" class="muted">No events.</td></tr>{{end}}
+        </tbody>
+      </table>
+    </main>
+  </div>
+  <script src="/admin/static/app.js"></script>
+</body>
+</html>

@@ -10,6 +10,7 @@ import (
 	"project-center/internal/api/handlers"
 	"project-center/internal/api/middleware"
 	"project-center/internal/logging"
+	"project-center/internal/web"
 )
 
 // Deps carries fixed values handed to the Phase 1/3 handlers.
@@ -21,7 +22,7 @@ type Deps struct {
 // NewRouter builds the HTTP handler: public health endpoints plus the
 // /api/v1 endpoints. All /api/v1 routes require the bearer token and (for the
 // routes marked) the required permission.
-func NewRouter(logger *logging.Logger, deps Deps, require func(http.Handler) http.Handler, h *handlers.Handler, mcpHandler http.Handler) http.Handler {
+func NewRouter(logger *logging.Logger, deps Deps, require func(http.Handler) http.Handler, h *handlers.Handler, mcpHandler http.Handler, webAdmin *web.Server) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.Recovery(logger))
 	r.Use(middleware.RequestLogger(logger))
@@ -68,6 +69,12 @@ func NewRouter(logger *logging.Logger, deps Deps, require func(http.Handler) htt
 		ch.Post("/agents/{id}/status", h.SetAgentStatus)
 		ch.Get("/agents/{id}/tasks", h.GetAgentTasks)
 		ch.Get("/agents/{id}/messages", h.GetAgentMessages)
+
+		ch.Get("/roles", h.ListRoles)
+		ch.Post("/roles", h.CreateRole)
+		ch.Get("/roles/by-key/{key}", h.GetRoleByKey)
+		ch.Get("/roles/{id}", h.GetRole)
+		ch.Put("/roles/{id}", h.UpdateRole)
 
 		ch.Post("/tasks", h.CreateTask)
 		ch.Get("/tasks", h.ListTasks)
@@ -138,6 +145,31 @@ func NewRouter(logger *logging.Logger, deps Deps, require func(http.Handler) htt
 			ch.Mount("/mcp", mcpHandler)
 		}
 	})
+
+	if webAdmin != nil {
+		r.Get("/admin/login", webAdmin.LoginPage)
+		r.Post("/admin/login", webAdmin.Login)
+		r.Get("/admin/logout", webAdmin.Logout)
+		r.Post("/admin/logout", webAdmin.Logout)
+		r.Get("/admin/static/*", webAdmin.Static)
+
+		r.Get("/admin", webAdmin.RequireAdmin(webAdmin.Dashboard))
+		r.Get("/admin/dashboard", webAdmin.RequireAdmin(webAdmin.Dashboard))
+		r.Get("/admin/projects", webAdmin.RequireAdmin(webAdmin.Projects))
+		r.Post("/admin/projects", webAdmin.RequireAdmin(webAdmin.Projects))
+		r.Get("/admin/tasks", webAdmin.RequireAdmin(webAdmin.Tasks))
+		r.Post("/admin/tasks", webAdmin.RequireAdmin(webAdmin.Tasks))
+		r.Get("/admin/agents", webAdmin.RequireAdmin(webAdmin.Agents))
+		r.Post("/admin/agents", webAdmin.RequireAdmin(webAdmin.Agents))
+		r.Get("/admin/roles", webAdmin.RequireAdmin(webAdmin.Roles))
+		r.Post("/admin/roles", webAdmin.RequireAdmin(webAdmin.Roles))
+		r.Post("/admin/roles/update", webAdmin.RequireAdmin(webAdmin.UpdateRoleForm))
+		r.Get("/admin/messages", webAdmin.RequireAdmin(webAdmin.Messages))
+		r.Post("/admin/messages", webAdmin.RequireAdmin(webAdmin.Messages))
+		r.Get("/admin/events", webAdmin.RequireAdmin(webAdmin.Events))
+		r.Get("/admin/settings", webAdmin.RequireAdmin(webAdmin.Settings))
+		r.Post("/admin/tokens/revoke", webAdmin.RequireAdmin(webAdmin.RevokeToken))
+	}
 
 	return r
 }

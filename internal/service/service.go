@@ -59,6 +59,7 @@ func newRequirementRepo(tx repository.DBTX) *repository.RequirementRepo {
 	return repository.NewRequirementRepo(tx)
 }
 func newSystemRepo(tx repository.DBTX) *repository.SystemRepo { return repository.NewSystemRepo(tx) }
+func newRoleRepo(tx repository.DBTX) *repository.RoleRepo     { return repository.NewRoleRepo(tx) }
 
 // jsonMarshal renders a value into a JSON payload string, or "" on failure.
 func jsonMarshal(v any) string {

@@ -74,3 +74,16 @@
 - Mock CLI：`tests/mockcli`；集成测试：`tests/dispatcher`（正常/失败重试/超时/取消/重复事件/并发/重启恢复/上下文/MCP 触发）。
 - 验证结果：`go build ./...`、`go test ./...`、`go test -race ./...`、`go vet ./...` 全部通过。
 - 不在本次范围：D5（Bug close API）、D6（项目级 Token 隔离）；真实 Claude/Codex/Hermes 凭证下的端到端执行仍未验证（测试使用 Mock CLI 走真实 Executor Adapter）。
+
+## Manual Agent Integration + Web Admin Console（TASK-1，2026-12-04）
+
+- Agent 专属 Token：Token 绑定单个 Agent，签发时校验 Agent 存在；`auth.Principal` 从 Token 上下文推导身份，MCP 工具不再信任客户端声明的 `agent_id`。
+- MCP 身份化：`agent_heartbeat`、`get_agent_info`、`get_my_tasks`、`get_my_messages` 改为从认证上下文取 Agent；`claim/start/progress/submit/release` 在 Service 层校验任务归属；`assign/approve/cancel` 限 PM/管理员；`request_task_execution` 限管理员。
+- 新增 MCP `send_message`：发送者来自 Token，支持 Agent→Agent / 任务关联消息。
+- 角色配置：迁移 `0003` 新增 `roles` 表并幂等播种 9 个默认角色；角色 CRUD（HTTP）与 `allowed_task_types` 服务端校验；Agent 通过 `role` 绑定角色。
+- Agent Presence：心跳可配置超时（`agent.heartbeat_timeout`，默认 90s）；按持久状态 + 心跳新鲜度 + 当前任务推导 online/busy/offline/disabled/error。
+- Web 管理控制台 `/admin`：Go `embed.FS` + `html/template` + 原生 CSS/JS；管理员 Token 登录（服务端 Session、HttpOnly Cookie、CSRF）；Dashboard/Projects/Tasks/Agents/Roles/Messages/Events/Settings；Agent Token 签发（一次性展示）与撤销。
+- MCP Session 隔离：在 `/api/v1/mcp` 外层接入 SDK `auth.RequireBearerToken`，以 Token 绑定的 UserID 防止 Session 串用。
+- 文档：`docs/MANUAL_AGENT_SETUP.md`、`docs/MANUAL_AGENT_MILESTONE_REPORT.md`。
+- 新增测试：`tests/manualagent/identity_test.go`（默认角色、Token 绑定/撤销、任务归属、角色权限）；既有 MCP/验收/集成测试改为以管理员 Token 上下文连接。
+- **验证状态**：受本执行环境安全分类器持续限流影响，`go build ./...`、`go test ./...`、`go test -race ./...`、`go vet ./...` 尚未成功执行；代码处于“已实现、待编译验证”状态。真实 Hermes/Claude Code/Codex 客户端联调未做。

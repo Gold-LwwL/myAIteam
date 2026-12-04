@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>{{template "head" .}}</head>
+<body>
+  <div class="layout">
+    {{template "sidebar" .}}
+    <main class="content">
+      <h1>Roles</h1>
+      {{if .Error}}<div class="flash error">{{.Error}}</div>{{end}}
+      <table class="table">
+        <thead><tr><th>Role</th><th>Display</th><th>Allowed task types</th><th>Enabled</th></tr></thead>
+        <tbody>
+        {{range .Roles}}
+          <tr><td>{{.RoleKey}}</td><td>{{.DisplayName}}</td><td>{{.AllowedTaskTypes}}</td><td>{{.Enabled}}</td></tr>
+        {{else}}<tr><td colspan="4" class="muted">No roles.</td></tr>{{end}}
+        </tbody>
+      </table>
+      <form method="post" action="/admin/roles" class="form">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <input name="role_key" placeholder="ROLE_KEY" required>
+        <input name="display_name" placeholder="Display name" required>
+        <input name="description" placeholder="Description">
+        <input name="allowed_task_types" placeholder="DEVELOPMENT,BUG_FIX">
+        <button type="submit">Create role</button>
+      </form>
+      <h2>Edit role</h2>
+      <form method="post" action="/admin/roles/update" class="form">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <select name="role_id">
+          {{range .Roles}}<option value="{{.ID}}">{{.RoleKey}}</option>{{end}}
+        </select>
+        <input name="display_name" placeholder="Display name">
+        <input name="description" placeholder="Description">
+        <input name="responsibilities" placeholder="Responsibilities">
+        <input name="capabilities" placeholder="Capabilities">
+        <input name="allowed_task_types" placeholder="Allowed task types (comma separated)">
+        <input name="allowed_operations" placeholder="Allowed operations (comma separated)">
+        <textarea name="system_instructions" placeholder="System instructions" rows="4"></textarea>
+        <button type="submit">Save role</button>
+      </form>
+      <p class="muted">System instructions are configuration for humans; Project Center does not modify a manually started Agent's private prompt.</p>
+    </main>
+  </div>
+  <script src="/admin/static/app.js"></script>
+</body>
+</html>

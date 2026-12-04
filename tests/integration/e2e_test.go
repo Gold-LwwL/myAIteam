@@ -73,11 +73,15 @@ func newFullStack(t *testing.T) (http.Handler, string, *sdkmcp.ClientSession) {
 	}
 	mcpServer := mcp.New(mcpServices, logger.Logger)
 
-	router := api.NewRouter(logger, api.Deps{Version: "test", StartedAt: time.Now()}, require, httpHandler, mcpServer.StreamableHTTPHandler())
+	router := api.NewRouter(logger, api.Deps{Version: "test", StartedAt: time.Now()}, require, httpHandler, mcpServer.StreamableHTTPHandler(), nil)
 
 	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "e2e-client", Version: "0.1.0"}, nil)
 	t1, t2 := sdkmcp.NewInMemoryTransports()
-	if _, err := mcpServer.SDK().Connect(ctx, t1, nil); err != nil {
+	token, err := tokenService.Issue("e2e", defaultPermissions(), nil, nil)
+	if err != nil {
+		t.Fatalf("issue token: %v", err)
+	}
+	if _, err := mcpServer.SDK().Connect(auth.WithToken(ctx, token), t1, nil); err != nil {
 		t.Fatalf("connect mcp server: %v", err)
 	}
 	cs, err := client.Connect(ctx, t2, nil)
@@ -85,11 +89,6 @@ func newFullStack(t *testing.T) (http.Handler, string, *sdkmcp.ClientSession) {
 		t.Fatalf("connect mcp client: %v", err)
 	}
 	t.Cleanup(func() { _ = cs.Close() })
-
-	token, err := tokenService.Issue("e2e", defaultPermissions(), nil, nil)
-	if err != nil {
-		t.Fatalf("issue token: %v", err)
-	}
 	return router, token, cs
 }
 

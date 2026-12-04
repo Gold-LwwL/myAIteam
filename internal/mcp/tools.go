@@ -2,9 +2,11 @@ package mcp
 
 import (
 	"context"
+	"fmt"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"project-center/internal/auth"
 	"project-center/internal/model"
 	"project-center/internal/service"
 )
@@ -51,6 +53,48 @@ type statusOut struct {
 	Status string `json:"status"`
 }
 
+// principal returns the authenticated caller derived from the MCP request
+// context. Tools must never trust an agent_id supplied by the client.
+func (s *Server) principal(ctx context.Context) (*auth.Principal, error) {
+	p := auth.PrincipalFromContext(ctx)
+	if p == nil {
+		return nil, fmt.Errorf("mcp request is not authenticated")
+	}
+	return p, nil
+}
+
+// resolveAgentID returns the acting agent. Agent tokens can only act as
+// themselves; an admin token may explicitly act on behalf of an agent (used by
+// the PM/admin workflow and tests). Client-supplied IDs from agent tokens are
+// ignored.
+func resolveAgentID(p *auth.Principal, override string) (string, error) {
+	if p.IsAdmin() {
+		if override == "" {
+			return "", fmt.Errorf("agent_id is required when acting as an administrator")
+		}
+		return override, nil
+	}
+	if p.IsAgent() {
+		return p.AgentID, nil
+	}
+	return "", fmt.Errorf("this tool requires an agent token")
+}
+
+// requirePMOrAdmin enforces management operations on PM agents or admin tokens.
+func requirePMOrAdmin(p *auth.Principal) error {
+	if p.IsAdmin() || p.IsPM() {
+		return nil
+	}
+	return fmt.Errorf("operation requires PM or administrator permission")
+}
+
+func agentPtr(id string) *string {
+	if id == "" {
+		return nil
+	}
+	return &id
+}
+
 // ---- registration ----------------------------------------------------------
 
 func (s *Server) registerTools() {
@@ -67,8 +111,9 @@ func (s *Server) registerTools() {
 	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "register_agent", Description: "注册一个 Agent"}, s.toolRegisterAgent)
 	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "agent_heartbeat", Description: "Agent 心跳"}, s.toolAgentHeartbeat)
 	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "get_agent_info", Description: "查询 Agent 信息"}, s.toolGetAgentInfo)
-	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "get_my_tasks", Description: "查询某 Agent 的待办任务"}, s.toolGetMyTasks)
-	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "get_my_messages", Description: "查询某 Agent 的消息"}, s.toolGetMyMessages)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "get_my_tasks", Description: "查询当前 Agent 的待办任务"}, s.toolGetMyTasks)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "get_my_messages", Description: "查询当前 Agent 的消息"}, s.toolGetMyMessages)
+	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "send_message", Description: "以当前 Agent 身份发送消息"}, s.toolSendMessage)
 
 	// Task
 	sdkmcp.AddTool(s.sdk, &sdkmcp.Tool{Name: "create_task", Description: "创建任务"}, s.toolCreateTask)
@@ -214,6 +259,13 @@ type registerAgentInput struct {
 }
 
 func (s *Server) toolRegisterAgent(ctx context.Context, _ *sdkmcp.CallToolRequest, in registerAgentInput) (*sdkmcp.CallToolResult, model.Agent, error) {
+	p, err := s.principal(ctx)
+	if err != nil {
+		return nil, model.Agent{}, err
+	}
+	if err := requirePMOrAdmin(p); err != nil {
+		return nil, model.Agent{}, err
+	}
 	agent, err := s.services.Agents.Create(ctx, service.RegisterAgentInput{
 		Name: in.Name, Role: in.Role, Description: in.Description,
 		RuntimeType: in.RuntimeType, Endpoint: in.Endpoint, Capabilities: in.Capabilities,
@@ -225,16 +277,24 @@ func (s *Server) toolRegisterAgent(ctx context.Context, _ *sdkmcp.CallToolReques
 	return nil, *agent, nil
 }
 
-func (s *Server) toolAgentHeartbeat(ctx context.Context, _ *sdkmcp.CallToolRequest, in idInput) (*sdkmcp.CallToolResult, statusOut, error) {
-	if err := s.services.Agents.Heartbeat(ctx, in.ID); err != nil {
+func (s *Server) toolAgentHeartbeat(ctx context.Context, _ *sdkmcp.CallToolRequest, _ emptyInput) (*sdkmcp.CallToolResult, statusOut, error) {
+	p, err := s.principal(ctx)
+	if err != nil || !p.IsAgent() {
+		return nil, statusOut{}, fmt.Errorf("agent_heartbeat requires an agent token")
+	}
+	if err := s.services.Agents.Heartbeat(ctx, p.AgentID); err != nil {
 		s.logError("agent_heartbeat", err)
 		return nil, statusOut{}, err
 	}
 	return nil, statusOut{Status: "heartbeat_received"}, nil
 }
 
-func (s *Server) toolGetAgentInfo(ctx context.Context, _ *sdkmcp.CallToolRequest, in idInput) (*sdkmcp.CallToolResult, model.Agent, error) {
-	agent, err := s.services.Agents.Get(ctx, in.ID)
+func (s *Server) toolGetAgentInfo(ctx context.Context, _ *sdkmcp.CallToolRequest, _ emptyInput) (*sdkmcp.CallToolResult, model.Agent, error) {
+	p, err := s.principal(ctx)
+	if err != nil || !p.IsAgent() {
+		return nil, model.Agent{}, fmt.Errorf("get_agent_info requires an agent token")
+	}
+	agent, err := s.services.Agents.Get(ctx, p.AgentID)
 	if err != nil {
 		s.logError("get_agent_info", err)
 		return nil, model.Agent{}, err
@@ -242,8 +302,12 @@ func (s *Server) toolGetAgentInfo(ctx context.Context, _ *sdkmcp.CallToolRequest
 	return nil, *agent, nil
 }
 
-func (s *Server) toolGetMyTasks(ctx context.Context, _ *sdkmcp.CallToolRequest, in idInput) (*sdkmcp.CallToolResult, tasksOut, error) {
-	tasks, err := s.services.Tasks.ListByAgent(ctx, in.ID)
+func (s *Server) toolGetMyTasks(ctx context.Context, _ *sdkmcp.CallToolRequest, _ emptyInput) (*sdkmcp.CallToolResult, tasksOut, error) {
+	p, err := s.principal(ctx)
+	if err != nil || !p.IsAgent() {
+		return nil, tasksOut{}, fmt.Errorf("get_my_tasks requires an agent token")
+	}
+	tasks, err := s.services.Tasks.ListByAgent(ctx, p.AgentID)
 	if err != nil {
 		s.logError("get_my_tasks", err)
 		return nil, tasksOut{}, err
@@ -251,8 +315,13 @@ func (s *Server) toolGetMyTasks(ctx context.Context, _ *sdkmcp.CallToolRequest, 
 	return nil, tasksOut{Tasks: tasks}, nil
 }
 
-func (s *Server) toolGetMyMessages(ctx context.Context, _ *sdkmcp.CallToolRequest, in idInput) (*sdkmcp.CallToolResult, messagesOut, error) {
-	msgs, err := s.services.Messages.List(ctx, nil, &in.ID, nil)
+func (s *Server) toolGetMyMessages(ctx context.Context, _ *sdkmcp.CallToolRequest, _ emptyInput) (*sdkmcp.CallToolResult, messagesOut, error) {
+	p, err := s.principal(ctx)
+	if err != nil || !p.IsAgent() {
+		return nil, messagesOut{}, fmt.Errorf("get_my_messages requires an agent token")
+	}
+	agentID := p.AgentID
+	msgs, err := s.services.Messages.List(ctx, nil, &agentID, nil)
 	if err != nil {
 		s.logError("get_my_messages", err)
 		return nil, messagesOut{}, err
@@ -260,17 +329,71 @@ func (s *Server) toolGetMyMessages(ctx context.Context, _ *sdkmcp.CallToolReques
 	return nil, messagesOut{Messages: msgs}, nil
 }
 
+type sendMessageInput struct {
+	ReceiverAgentID string `json:"receiver_agent_id" jsonschema:"接收方 Agent ID"`
+	TaskID          string `json:"task_id,omitempty" jsonschema:"关联任务 ID"`
+	ProjectID       string `json:"project_id,omitempty" jsonschema:"项目 ID（可选，默认从任务或 Token 推导）"`
+	MessageType     string `json:"message_type" jsonschema:"消息类型 QUESTION/ANSWER/..."`
+	Content         string `json:"content" jsonschema:"消息内容"`
+}
+
+func (s *Server) toolSendMessage(ctx context.Context, _ *sdkmcp.CallToolRequest, in sendMessageInput) (*sdkmcp.CallToolResult, model.Message, error) {
+	p, err := s.principal(ctx)
+	if err != nil || !p.IsAgent() {
+		return nil, model.Message{}, fmt.Errorf("send_message requires an agent token")
+	}
+	projectID := in.ProjectID
+	var taskID *string
+	if in.TaskID != "" {
+		task, err := s.services.Tasks.Get(ctx, in.TaskID)
+		if err != nil {
+			s.logError("send_message", err)
+			return nil, model.Message{}, err
+		}
+		projectID = task.ProjectID
+		taskID = &in.TaskID
+	}
+	if projectID == "" {
+		projectID = p.ProjectID
+	}
+	if projectID == "" {
+		return nil, model.Message{}, fmt.Errorf("project_id could not be determined; provide task_id or project_id")
+	}
+	msg, err := s.services.Messages.Send(ctx, service.SendMessageInput{
+		ProjectID: projectID, SenderAgentID: p.AgentID, ReceiverAgentID: in.ReceiverAgentID,
+		TaskID: taskID, MessageType: in.MessageType, Content: in.Content,
+	})
+	if err != nil {
+		s.logError("send_message", err)
+		return nil, model.Message{}, err
+	}
+	return nil, *msg, nil
+}
+
 // ---- task -------------------------------------------------------------------
 
 type createTaskInput struct {
-	ProjectID string `json:"project_id" jsonschema:"所属项目 ID"`
-	Title     string `json:"title" jsonschema:"任务标题"`
-	TaskType  string `json:"task_type" jsonschema:"任务类型 DEVELOPMENT/REQUIREMENT/..."`
-	Priority  string `json:"priority,omitempty" jsonschema:"优先级 low/normal/high/critical"`
+	ProjectID          string `json:"project_id" jsonschema:"所属项目 ID"`
+	Title              string `json:"title" jsonschema:"任务标题"`
+	Description        string `json:"description,omitempty" jsonschema:"任务描述"`
+	AcceptanceCriteria string `json:"acceptance_criteria,omitempty" jsonschema:"验收标准"`
+	TaskType           string `json:"task_type" jsonschema:"任务类型 DEVELOPMENT/REQUIREMENT/..."`
+	Priority           string `json:"priority,omitempty" jsonschema:"优先级 low/normal/high/critical"`
 }
 
 func (s *Server) toolCreateTask(ctx context.Context, _ *sdkmcp.CallToolRequest, in createTaskInput) (*sdkmcp.CallToolResult, model.Task, error) {
-	task, err := s.services.Tasks.Create(ctx, service.CreateTaskInput{ProjectID: in.ProjectID, Title: in.Title, TaskType: in.TaskType, Priority: in.Priority})
+	p, err := s.principal(ctx)
+	if err != nil {
+		return nil, model.Task{}, err
+	}
+	if err := requirePMOrAdmin(p); err != nil {
+		return nil, model.Task{}, err
+	}
+	task, err := s.services.Tasks.Create(ctx, service.CreateTaskInput{
+		ProjectID: in.ProjectID, Title: in.Title, Description: in.Description,
+		TaskType: in.TaskType, Priority: in.Priority, AcceptanceCriteria: in.AcceptanceCriteria,
+		CreatedBy: agentPtr(p.AgentID),
+	})
 	if err != nil {
 		s.logError("create_task", err)
 		return nil, model.Task{}, err
@@ -280,11 +403,25 @@ func (s *Server) toolCreateTask(ctx context.Context, _ *sdkmcp.CallToolRequest, 
 
 type taskAgentInput struct {
 	TaskID  string `json:"task_id" jsonschema:"任务 ID"`
-	AgentID string `json:"agent_id" jsonschema:"Agent ID"`
+	AgentID string `json:"agent_id,omitempty" jsonschema:"Agent ID（仅管理员 Token 可指定；Agent Token 忽略此字段）"`
 }
 
 func (s *Server) toolAssignTask(ctx context.Context, _ *sdkmcp.CallToolRequest, in taskAgentInput) (*sdkmcp.CallToolResult, model.Task, error) {
-	task, err := s.services.Tasks.Assign(ctx, in.TaskID, in.AgentID)
+	p, err := s.principal(ctx)
+	if err != nil {
+		return nil, model.Task{}, err
+	}
+	if err := requirePMOrAdmin(p); err != nil {
+		return nil, model.Task{}, err
+	}
+	assignee := in.AgentID
+	if assignee == "" && p.IsPM() {
+		assignee = p.AgentID
+	}
+	if assignee == "" {
+		return nil, model.Task{}, fmt.Errorf("agent_id is required to assign a task")
+	}
+	task, err := s.services.Tasks.Assign(ctx, in.TaskID, assignee)
 	if err != nil {
 		s.logError("assign_task", err)
 		return nil, model.Task{}, err
@@ -293,7 +430,15 @@ func (s *Server) toolAssignTask(ctx context.Context, _ *sdkmcp.CallToolRequest, 
 }
 
 func (s *Server) toolClaimTask(ctx context.Context, _ *sdkmcp.CallToolRequest, in taskAgentInput) (*sdkmcp.CallToolResult, model.Task, error) {
-	task, err := s.services.Tasks.Claim(ctx, in.TaskID, in.AgentID)
+	p, err := s.principal(ctx)
+	if err != nil {
+		return nil, model.Task{}, err
+	}
+	agentID, err := resolveAgentID(p, in.AgentID)
+	if err != nil {
+		return nil, model.Task{}, err
+	}
+	task, err := s.services.Tasks.Claim(ctx, in.TaskID, agentID)
 	if err != nil {
 		s.logError("claim_task", err)
 		return nil, model.Task{}, err
@@ -302,6 +447,9 @@ func (s *Server) toolClaimTask(ctx context.Context, _ *sdkmcp.CallToolRequest, i
 }
 
 func (s *Server) toolReleaseTask(ctx context.Context, _ *sdkmcp.CallToolRequest, in idInput) (*sdkmcp.CallToolResult, model.Task, error) {
+	if _, err := s.principal(ctx); err != nil {
+		return nil, model.Task{}, err
+	}
 	task, err := s.services.Tasks.Release(ctx, in.ID)
 	if err != nil {
 		s.logError("release_task", err)
@@ -311,6 +459,9 @@ func (s *Server) toolReleaseTask(ctx context.Context, _ *sdkmcp.CallToolRequest,
 }
 
 func (s *Server) toolStartTask(ctx context.Context, _ *sdkmcp.CallToolRequest, in idInput) (*sdkmcp.CallToolResult, model.Task, error) {
+	if _, err := s.principal(ctx); err != nil {
+		return nil, model.Task{}, err
+	}
 	task, err := s.services.Tasks.Start(ctx, in.ID)
 	if err != nil {
 		s.logError("start_task", err)
@@ -325,6 +476,9 @@ type progressInput struct {
 }
 
 func (s *Server) toolReportProgress(ctx context.Context, _ *sdkmcp.CallToolRequest, in progressInput) (*sdkmcp.CallToolResult, model.Task, error) {
+	if _, err := s.principal(ctx); err != nil {
+		return nil, model.Task{}, err
+	}
 	task, err := s.services.Tasks.Progress(ctx, in.TaskID, in.Percent)
 	if err != nil {
 		s.logError("report_progress", err)
@@ -344,6 +498,9 @@ type submitResultInput struct {
 }
 
 func (s *Server) toolSubmitResult(ctx context.Context, _ *sdkmcp.CallToolRequest, in submitResultInput) (*sdkmcp.CallToolResult, model.Task, error) {
+	if _, err := s.principal(ctx); err != nil {
+		return nil, model.Task{}, err
+	}
 	result := service.SubmitResultInput{
 		Summary: in.Summary, ChangedFiles: in.ChangedFiles, GitCommit: in.GitCommit,
 		TestResults: in.TestResults, Artifacts: in.Artifacts, Notes: in.Notes,
@@ -357,6 +514,9 @@ func (s *Server) toolSubmitResult(ctx context.Context, _ *sdkmcp.CallToolRequest
 }
 
 func (s *Server) toolGetTask(ctx context.Context, _ *sdkmcp.CallToolRequest, in idInput) (*sdkmcp.CallToolResult, model.Task, error) {
+	if _, err := s.principal(ctx); err != nil {
+		return nil, model.Task{}, err
+	}
 	task, err := s.services.Tasks.Get(ctx, in.ID)
 	if err != nil {
 		s.logError("get_task", err)
@@ -370,9 +530,23 @@ type listTasksInput struct {
 }
 
 func (s *Server) toolListTasks(ctx context.Context, _ *sdkmcp.CallToolRequest, in listTasksInput) (*sdkmcp.CallToolResult, tasksOut, error) {
+	p, err := s.principal(ctx)
+	if err != nil {
+		return nil, tasksOut{}, err
+	}
 	var tasks []model.Task
-	var err error
-	if in.ProjectID == "" {
+	if p.IsAgent() && !p.IsPM() {
+		all, listErr := s.services.Tasks.ListByAgent(ctx, p.AgentID)
+		if listErr != nil {
+			s.logError("list_tasks", listErr)
+			return nil, tasksOut{}, listErr
+		}
+		for _, task := range all {
+			if in.ProjectID == "" || task.ProjectID == in.ProjectID {
+				tasks = append(tasks, task)
+			}
+		}
+	} else if in.ProjectID == "" {
 		tasks, err = s.services.Tasks.ListAll(ctx)
 	} else {
 		tasks, err = s.services.Tasks.ListByProject(ctx, in.ProjectID)
@@ -527,8 +701,17 @@ type submitReviewInput struct {
 }
 
 func (s *Server) toolSubmitReview(ctx context.Context, _ *sdkmcp.CallToolRequest, in submitReviewInput) (*sdkmcp.CallToolResult, model.Review, error) {
+	p, err := s.principal(ctx)
+	if err != nil {
+		return nil, model.Review{}, err
+	}
+	reviewerID := in.ReviewerAgentID
+	if p.IsAgent() {
+		// An agent token can only review as itself.
+		reviewerID = p.AgentID
+	}
 	review, err := s.services.Reviews.Submit(ctx, service.SubmitReviewInput{
-		ProjectID: in.ProjectID, TaskID: strPtr(in.TaskID), ReviewerAgentID: strPtr(in.ReviewerAgentID),
+		ProjectID: in.ProjectID, TaskID: strPtr(in.TaskID), ReviewerAgentID: strPtr(reviewerID),
 		CommitHash: in.CommitHash, Status: in.Status, Summary: in.Summary,
 		Findings: in.Findings, Approved: in.Approved,
 	})
@@ -583,6 +766,9 @@ func (s *Server) toolAckEvent(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 // ---- task execution context ------------------------------------------------
 
 func (s *Server) toolGetTaskContext(ctx context.Context, _ *sdkmcp.CallToolRequest, in idInput) (*sdkmcp.CallToolResult, service.TaskContext, error) {
+	if _, err := s.principal(ctx); err != nil {
+		return nil, service.TaskContext{}, err
+	}
 	taskCtx, err := s.services.Tasks.TaskContext(ctx, in.ID)
 	if err != nil {
 		s.logError("get_task_context", err)
@@ -592,6 +778,9 @@ func (s *Server) toolGetTaskContext(ctx context.Context, _ *sdkmcp.CallToolReque
 }
 
 func (s *Server) toolListTaskExecutions(ctx context.Context, _ *sdkmcp.CallToolRequest, in idInput) (*sdkmcp.CallToolResult, []model.Execution, error) {
+	if _, err := s.principal(ctx); err != nil {
+		return nil, nil, err
+	}
 	execs, err := s.services.Tasks.ListTaskExecutions(ctx, in.ID)
 	if err != nil {
 		s.logError("list_task_executions", err)
@@ -605,6 +794,13 @@ type taskIDInput struct {
 }
 
 func (s *Server) toolRequestTaskExecution(ctx context.Context, _ *sdkmcp.CallToolRequest, in taskIDInput) (*sdkmcp.CallToolResult, model.Task, error) {
+	p, err := s.principal(ctx)
+	if err != nil {
+		return nil, model.Task{}, err
+	}
+	if !p.IsAdmin() {
+		return nil, model.Task{}, fmt.Errorf("request_task_execution is an administrator-only managed-agent operation")
+	}
 	task, err := s.services.Tasks.SubmitForExecution(ctx, in.TaskID)
 	if err != nil {
 		s.logError("request_task_execution", err)
@@ -614,6 +810,13 @@ func (s *Server) toolRequestTaskExecution(ctx context.Context, _ *sdkmcp.CallToo
 }
 
 func (s *Server) toolCancelTaskExecution(ctx context.Context, _ *sdkmcp.CallToolRequest, in taskIDInput) (*sdkmcp.CallToolResult, model.Task, error) {
+	p, err := s.principal(ctx)
+	if err != nil {
+		return nil, model.Task{}, err
+	}
+	if err := requirePMOrAdmin(p); err != nil {
+		return nil, model.Task{}, err
+	}
 	task, err := s.services.Tasks.Cancel(ctx, in.TaskID)
 	if err != nil {
 		s.logError("cancel_task_execution", err)

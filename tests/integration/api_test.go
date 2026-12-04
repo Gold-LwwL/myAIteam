@@ -58,7 +58,7 @@ func newTestStack(t *testing.T) (http.Handler, *auth.TokenService) {
 		Tokens:     tokenService,
 	}
 	httpHandler := handlers.NewHandler(services)
-	router := api.NewRouter(logger, api.Deps{Version: "1.0.0", StartedAt: time.Now()}, require, httpHandler, nil)
+	router := api.NewRouter(logger, api.Deps{Version: "1.0.0", StartedAt: time.Now()}, require, httpHandler, nil, nil)
 	return router, tokenService
 }
 

@@ -15,7 +15,7 @@ func newTestRouter(t *testing.T) http.Handler {
 	t.Helper()
 	require := func(next http.Handler) http.Handler { return next }
 	h := &handlers.Handler{Services: &handlers.Services{}}
-	return NewRouter(logging.New("info", "json"), Deps{Version: "test", StartedAt: time.Now()}, require, h, nil)
+	return NewRouter(logging.New("info", "json"), Deps{Version: "test", StartedAt: time.Now()}, require, h, nil, nil)
 }
 
 func TestHealthEndpoint(t *testing.T) {

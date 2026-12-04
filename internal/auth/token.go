@@ -25,6 +25,7 @@ var errInvalidToken = errors.New("auth: invalid or disabled token")
 type Token struct {
 	ID          string
 	Name        string
+	Role        string
 	Permissions []string
 	AgentID     *string
 	ProjectID   *string
@@ -61,8 +62,15 @@ func NewTokenService(db *database.DB) *TokenService {
 }
 
 // Issue creates a new token and returns the raw token to be used in requests.
-// Only the hash is persisted.
+// Only the hash is persisted. An agent-bound token is validated against the
+// agents table so a token can never point at a non-existent agent.
 func (s *TokenService) Issue(name string, permissions []string, agentID, projectID *string) (string, error) {
+	if agentID != nil && *agentID != "" {
+		if _, err := repository.NewAgentRepo(s.db, repository.NewProjectAgentRepo(s.db)).
+			Get(context.Background(), *agentID); err != nil {
+			return "", err
+		}
+	}
 	token := randomToken()
 	record := &repository.APIToken{
 		ID:          id.New(),
@@ -122,6 +130,8 @@ func (s *TokenService) SetEnabled(ctx context.Context, id string, enabled bool) 
 }
 
 // Validate returns the token record for a raw token, rejecting disabled tokens.
+// When the token is bound to an agent, the agent's current role is resolved so
+// services can enforce role permissions without trusting client input.
 func (s *TokenService) Validate(raw string) (*Token, error) {
 	record, err := s.repo.GetByHash(context.Background(), HashToken(raw))
 	if err != nil {
@@ -130,9 +140,19 @@ func (s *TokenService) Validate(raw string) (*Token, error) {
 	if !record.Enabled {
 		return nil, errInvalidToken
 	}
+	role := ""
+	if record.AgentID != nil && *record.AgentID != "" {
+		agent, agentErr := repository.NewAgentRepo(s.db, repository.NewProjectAgentRepo(s.db)).
+			Get(context.Background(), *record.AgentID)
+		if agentErr != nil {
+			return nil, errInvalidToken
+		}
+		role = agent.Role
+	}
 	return &Token{
 		ID:          record.ID,
 		Name:        record.Name,
+		Role:        role,
 		Permissions: record.Permissions,
 		AgentID:     record.AgentID,
 		ProjectID:   record.ProjectID,
@@ -162,7 +182,7 @@ func (s *TokenService) Require(permissions []string) func(http.Handler) http.Han
 				dto.WriteError(w, http.StatusForbidden, "FORBIDDEN", "permission not granted")
 				return
 			}
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), tokenKey{}, tk)))
+			next.ServeHTTP(w, r.WithContext(WithToken(r.Context(), tk)))
 		})
 	}
 }
@@ -198,8 +218,8 @@ func allowed(required []string, granted []string) bool {
 	return true
 }
 
-// Principal returns the authenticated token from the request context.
-func Principal(r *http.Request) (*Token, bool) {
+// TokenFromRequest returns the authenticated token stored in the request context.
+func TokenFromRequest(r *http.Request) (*Token, bool) {
 	tk, ok := r.Context().Value(tokenKey{}).(*Token)
 	return tk, ok
 }

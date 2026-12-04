@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>{{template "head" .}}</head>
+<body>
+  <div class="layout">
+    {{template "sidebar" .}}
+    <main class="content">
+      <h1>Dashboard</h1>
+      <section class="cards">
+        <div class="card"><span>Projects</span><b>{{.Stats.Projects}}</b></div>
+        <div class="card"><span>Tasks</span><b>{{.Stats.Tasks}}</b></div>
+        <div class="card"><span>Pending</span><b>{{.Stats.Pending}}</b></div>
+        <div class="card"><span>In progress</span><b>{{.Stats.InProgress}}</b></div>
+        <div class="card"><span>Completed</span><b>{{.Stats.Done}}</b></div>
+        <div class="card"><span>Failed</span><b>{{.Stats.Failed}}</b></div>
+        <div class="card"><span>Agents online</span><b>{{.Stats.Online}}</b></div>
+        <div class="card"><span>Agents busy</span><b>{{.Stats.Busy}}</b></div>
+        <div class="card"><span>Agents offline</span><b>{{.Stats.Offline}}</b></div>
+      </section>
+      <h2>Recent events</h2>
+      <table class="table">
+        <thead><tr><th>Time</th><th>Type</th><th>Project</th><th>Aggregate</th></tr></thead>
+        <tbody>
+        {{range .RecentEvents}}
+          <tr><td>{{.CreatedAt}}</td><td>{{.EventType}}</td><td>{{.ProjectID}}</td><td>{{.AggregateID}}</td></tr>
+        {{else}}<tr><td colspan="4" class="muted">No events yet.</td></tr>{{end}}
+        </tbody>
+      </table>
+      <h2>Recent task activity</h2>
+      <table class="table">
+        <thead><tr><th>Time</th><th>Title</th><th>Status</th><th>Assigned</th></tr></thead>
+        <tbody>
+        {{range .RecentTasks}}
+          <tr><td>{{.CreatedAt}}</td><td>{{.Title}}</td><td>{{.Status}}</td><td>{{.AssignedAgentID}}</td></tr>
+        {{else}}<tr><td colspan="4" class="muted">No tasks yet.</td></tr>{{end}}
+        </tbody>
+      </table>
+    </main>
+  </div>
+  <script src="/admin/static/app.js"></script>
+</body>
+</html>

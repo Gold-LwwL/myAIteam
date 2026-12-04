@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"strings"
+	"time"
 
 	"project-center/internal/database"
 	"project-center/internal/id"
@@ -12,10 +13,20 @@ import (
 
 // AgentService manages agent registration, heartbeat and status.
 type AgentService struct {
-	db *database.DB
+	db               *database.DB
+	heartbeatTimeout time.Duration
 }
 
-func NewAgentService(db *database.DB) *AgentService { return &AgentService{db: db} }
+func NewAgentService(db *database.DB) *AgentService {
+	return &AgentService{db: db, heartbeatTimeout: 90 * time.Second}
+}
+
+// SetHeartbeatTimeout configures how long a heartbeat is considered fresh.
+func (s *AgentService) SetHeartbeatTimeout(d time.Duration) {
+	if d > 0 {
+		s.heartbeatTimeout = d
+	}
+}
 
 type RegisterAgentInput struct {
 	Name          string
@@ -134,14 +145,79 @@ func (s *AgentService) SetStatus(ctx context.Context, id string, status model.Ag
 	})
 }
 
-// Heartbeat records agent activity and refreshes last_seen_at.
+// Heartbeat records agent activity, refreshes last_seen_at and marks a live
+// agent online unless an administrator disabled it.
 func (s *AgentService) Heartbeat(ctx context.Context, id string) error {
-	if _, err := s.Get(ctx, id); err != nil {
+	agent, err := s.Get(ctx, id)
+	if err != nil {
 		return err
 	}
 	return runTx(ctx, s.db, func(ctx context.Context, tx repository.DBTX) error {
+		if agent.Status != model.AgentDisabled {
+			if err := newAgentRepo(tx).SetStatus(ctx, id, model.AgentOnline); err != nil {
+				return err
+			}
+		}
 		return newAgentRepo(tx).Heartbeat(ctx, id)
 	})
+}
+
+// Presence returns the effective presence of an agent derived from its
+// persistent status, heartbeat freshness and current task, so a stale online
+// status cannot outlive a disconnected agent.
+type AgentPresence struct {
+	Agent       model.Agent `json:"agent"`
+	Presence    string     `json:"presence"`
+	CurrentTask *model.Task `json:"current_task"`
+}
+
+// Presence computes the effective presence for one agent.
+func (s *AgentService) Presence(ctx context.Context, id string) (*AgentPresence, error) {
+	agent, err := s.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	presence := model.AgentOffline
+	switch agent.Status {
+	case model.AgentDisabled:
+		presence = model.AgentDisabled
+	case model.AgentError:
+		presence = model.AgentError
+	case model.AgentOnline, model.AgentBusy:
+		if agent.LastSeenAt != nil && time.Since(*agent.LastSeenAt) > s.heartbeatTimeout {
+			presence = model.AgentOffline
+		} else if s.hasInProgressTask(ctx, id) {
+			presence = model.AgentBusy
+		} else {
+			presence = model.AgentOnline
+		}
+	}
+	out := &AgentPresence{Agent: agent, Presence: string(presence)}
+	for _, task := range s.tasksOf(ctx, id) {
+		if task.Status == model.TaskInProgress || task.Status == model.TaskAssigned {
+			t := task
+			out.CurrentTask = &t
+			break
+		}
+	}
+	return out, nil
+}
+
+func (s *AgentService) hasInProgressTask(ctx context.Context, agentID string) bool {
+	for _, task := range s.tasksOf(ctx, agentID) {
+		if task.Status == model.TaskInProgress {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *AgentService) tasksOf(ctx context.Context, agentID string) []model.Task {
+	tasks, err := newTaskRepo(s.db).ListByAgent(ctx, agentID)
+	if err != nil {
+		return nil
+	}
+	return tasks
 }
 
 func (s *AgentService) ListByProject(ctx context.Context, projectID string) ([]repository.ProjectAgent, error) {

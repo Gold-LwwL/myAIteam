@@ -127,7 +127,7 @@ func newStack(t *testing.T, executionTimeout time.Duration) *stack {
 		Tokens:       tokenService,
 	}
 	router := api.NewRouter(logger, api.Deps{Version: "test", StartedAt: time.Now()}, require,
-		handlers.NewHandler(services), nil)
+		handlers.NewHandler(services), nil, nil)
 
 	dispatcher := service.NewDispatcher(db, tasks, executions, events, manager,
 		20*time.Millisecond, 3, executionTimeout, logger.Logger)
@@ -144,7 +144,11 @@ func newStack(t *testing.T, executionTimeout time.Duration) *stack {
 	}, logger.Logger)
 	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "dispatcher-test", Version: "0.1.0"}, nil)
 	t1, t2 := sdkmcp.NewInMemoryTransports()
-	if _, err := mcpServer.SDK().Connect(ctx, t1, nil); err != nil {
+	adminToken, err := tokenService.Issue("admin", permissions(), nil, nil)
+	if err != nil {
+		t.Fatalf("issue admin token: %v", err)
+	}
+	if _, err := mcpServer.SDK().Connect(auth.WithToken(ctx, adminToken), t1, nil); err != nil {
 		t.Fatalf("connect server: %v", err)
 	}
 	cs, err := client.Connect(ctx, t2, nil)

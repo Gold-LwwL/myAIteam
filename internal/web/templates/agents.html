@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>{{template "head" .}}</head>
+<body>
+  <div class="layout">
+    {{template "sidebar" .}}
+    <main class="content">
+      <h1>Agents</h1>
+      {{if .Error}}<div class="flash error">{{.Error}}</div>{{end}}
+      {{if .TokenNotice}}<div class="flash notice">{{.TokenNotice}}</div>{{end}}
+      <form method="post" action="/admin/agents" class="form">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <input name="name" placeholder="Name" required>
+        <select name="role">
+          <option>PM</option><option>DEV</option><option>CODE_REVIEW</option>
+          <option>WHITEBOX</option><option>BLACKBOX</option><option>QA</option><option>RELEASE</option>
+        </select>
+        <input name="runtime_type" placeholder="manual">
+        <button type="submit">Create</button>
+      </form>
+      <table class="table">
+        <thead><tr><th>Name</th><th>ID</th><th>Role</th><th>Runtime</th><th>Presence</th><th>Last seen</th></tr></thead>
+        <tbody>
+        {{range .Agents}}
+          <tr>
+            <td>{{.Agent.Name}}</td><td>{{.Agent.ID}}</td><td>{{.Agent.Role}}</td><td>{{.Agent.RuntimeType}}</td>
+            <td>{{if .Presence}}{{.Presence.Presence}}{{end}}</td>
+            <td>{{if .Presence}}{{.Presence.Agent.LastSeenAt}}{{end}}</td>
+          </tr>
+        {{else}}<tr><td colspan="6" class="muted">No agents.</td></tr>{{end}}
+        </tbody>
+      </table>
+      <p class="muted">MCP endpoint: <code>http://127.0.0.1:8090/api/v1/mcp</code>. Each agent connects with its own token.</p>
+      <form method="post" action="/admin/agents" class="form">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <input type="hidden" name="action" value="token">
+        <select name="agent_id">
+          {{range .AgentOptions}}<option value="{{.ID}}">{{.Name}} ({{.Role}})</option>{{end}}
+        </select>
+        <button type="submit">Issue agent token</button>
+      </form>
+    </main>
+  </div>
+  <script src="/admin/static/app.js"></script>
+</body>
+</html>

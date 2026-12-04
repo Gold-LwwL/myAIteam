@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>{{template "head" .}}</head>
+<body>
+  <div class="layout">
+    {{template "sidebar" .}}
+    <main class="content">
+      <h1>Projects</h1>
+      {{if .Error}}<div class="flash error">{{.Error}}</div>{{end}}
+      <form method="post" action="/admin/projects" class="form">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <input name="name" placeholder="Project name" required>
+        <input name="description" placeholder="Description">
+        <button type="submit">Create</button>
+      </form>
+      <table class="table">
+        <thead><tr><th>ID</th><th>Name</th><th>Status</th><th>Repo</th></tr></thead>
+        <tbody>
+        {{range .Projects}}
+          <tr><td>{{.ID}}</td><td>{{.Name}}</td><td>{{.Status}}</td><td>{{.RepositoryURL}}</td></tr>
+        {{else}}<tr><td colspan="4" class="muted">No projects.</td></tr>{{end}}
+        </tbody>
+      </table>
+    </main>
+  </div>
+  <script src="/admin/static/app.js"></script>
+</body>
+</html>

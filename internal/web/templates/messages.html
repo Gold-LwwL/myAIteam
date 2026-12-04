@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>{{template "head" .}}</head>
+<body>
+  <div class="layout">
+    {{template "sidebar" .}}
+    <main class="content">
+      <h1>Messages</h1>
+      <form method="post" action="/admin/messages" class="form">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <input name="project_id" placeholder="Project ID" required>
+        <input name="sender_agent_id" placeholder="Sender agent ID" required>
+        <input name="receiver_agent_id" placeholder="Receiver agent ID" required>
+        <input name="task_id" placeholder="Task ID (optional)">
+        <input name="message_type" placeholder="QUESTION" value="QUESTION" required>
+        <input name="content" placeholder="Message" required>
+        <button type="submit">Send</button>
+      </form>
+      <table class="table">
+        <thead><tr><th>Time</th><th>Sender</th><th>Receiver</th><th>Task</th><th>Type</th><th>Content</th></tr></thead>
+        <tbody>
+        {{range .Messages}}
+          <tr><td>{{.CreatedAt}}</td><td>{{.SenderAgentID}}</td><td>{{.ReceiverAgentID}}</td><td>{{.TaskID}}</td><td>{{.MessageType}}</td><td>{{.Content}}</td></tr>
+        {{else}}<tr><td colspan="6" class="muted">No messages.</td></tr>{{end}}
+        </tbody>
+      </table>
+    </main>
+  </div>
+  <script src="/admin/static/app.js"></script>
+</body>
+</html>

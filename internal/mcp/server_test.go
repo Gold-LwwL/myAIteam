@@ -11,6 +11,7 @@ import (
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"project-center/internal/auth"
 	"project-center/internal/database"
 	"project-center/internal/service"
 )
@@ -40,10 +41,20 @@ func newTestStack(t *testing.T) (*sdkmcp.ClientSession, *Services) {
 		Scheduler:    service.NewSchedulerService(db),
 	}
 	server := New(services, slog.Default())
+	tokenService := auth.NewTokenService(db)
+	adminToken, err := tokenService.Issue("mcp-admin", []string{
+		"PROJECT_READ", "PROJECT_WRITE", "TASK_READ", "TASK_CREATE", "TASK_UPDATE",
+		"TASK_ASSIGN", "TASK_APPROVE", "BUG_READ", "BUG_CREATE", "BUG_UPDATE",
+		"TEST_READ", "TEST_SUBMIT", "EXECUTION_READ", "EXECUTION_CREATE",
+		"EXECUTION_CANCEL", "MESSAGE_SEND",
+	}, nil, nil)
+	if err != nil {
+		t.Fatalf("issue admin token: %v", err)
+	}
 
 	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "mcp-test", Version: "0.1.0"}, nil)
 	t1, t2 := sdkmcp.NewInMemoryTransports()
-	if _, err := server.SDK().Connect(ctx, t1, nil); err != nil {
+	if _, err := server.SDK().Connect(auth.WithToken(ctx, adminToken), t1, nil); err != nil {
 		t.Fatalf("connect server: %v", err)
 	}
 	cs, err := client.Connect(ctx, t2, nil)

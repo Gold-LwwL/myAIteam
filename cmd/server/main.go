@@ -19,6 +19,8 @@ import (
 	"syscall"
 	"time"
 
+	sdkauth "github.com/modelcontextprotocol/go-sdk/auth"
+
 	"project-center/internal/api"
 	"project-center/internal/api/handlers"
 	"project-center/internal/auth"
@@ -28,6 +30,7 @@ import (
 	"project-center/internal/logging"
 	"project-center/internal/mcp"
 	"project-center/internal/service"
+	"project-center/internal/web"
 )
 
 // version is the semver of the running server.
@@ -117,6 +120,8 @@ func main() {
 	execManager.Register(executor.NewHermesExecutor())
 	taskService := service.NewTaskService(db)
 	eventService := service.NewEventService(db)
+	agentService := service.NewAgentService(db)
+	agentService.SetHeartbeatTimeout(cfg.Agent.HeartbeatTimeout)
 	executionService := service.NewExecutionService(db)
 	executionService.SetManager(execManager)
 	executionService.SetDefaultTimeout(cfg.Executor.DefaultTimeout)
@@ -129,7 +134,8 @@ func main() {
 	services := &handlers.Services{
 		Projects:     service.NewProjectService(db),
 		Requirements: service.NewRequirementService(db),
-		Agents:       service.NewAgentService(db),
+		Agents:       agentService,
+		Roles:        service.NewRoleService(db),
 		Tasks:        taskService,
 		Bugs:         service.NewBugService(db),
 		Messages:     service.NewMessageService(db),
@@ -182,11 +188,38 @@ func main() {
 
 	var mcpHandler http.Handler
 	if cfg.MCP.Enabled && cfg.MCP.StreamableHTTP {
-		mcpHandler = mcpServer.StreamableHTTPHandler()
+		base := mcpServer.StreamableHTTPHandler()
+		// Populate the SDK's TokenInfo so Streamable HTTP sessions are bound to
+		// the authenticated principal. This prevents another valid token from
+		// reusing a stolen Mcp-Session-Id (session identity confusion).
+		verify := func(ctx context.Context, raw string, _ *http.Request) (*sdkauth.TokenInfo, error) {
+			tk, err := tokenService.Validate(raw)
+			if err != nil {
+				return nil, sdkauth.ErrInvalidToken
+			}
+			p := auth.PrincipalFromToken(tk)
+			userID := p.AgentID
+			if userID == "" {
+				userID = "token:" + tk.ID
+			}
+			return &sdkauth.TokenInfo{
+				UserID:     userID,
+				Expiration: time.Now().Add(time.Hour),
+				Extra:      map[string]any{"agent_id": p.AgentID, "role": p.Role},
+			}, nil
+		}
+		mcpHandler = sdkauth.RequireBearerToken(verify, &sdkauth.RequireBearerTokenOptions{AllowMissingExpiration: true})(base)
 	}
 
 	startedAt := time.Now()
-	handler := api.NewRouter(logger, api.Deps{Version: version, StartedAt: startedAt}, require, httpHandler, mcpHandler)
+	webAdmin, err := web.New(web.Deps{
+		Services: services, Logger: logger, HeartbeatTimeout: cfg.Agent.HeartbeatTimeout,
+	}, logger)
+	if err != nil {
+		logger.Error("admin console init failed", "error", err)
+		os.Exit(1)
+	}
+	handler := api.NewRouter(logger, api.Deps{Version: version, StartedAt: startedAt}, require, httpHandler, mcpHandler, webAdmin)
 
 	addr := cfg.Server.Host + ":" + strconv.Itoa(cfg.Server.Port)
 	listener, err := net.Listen("tcp", addr)

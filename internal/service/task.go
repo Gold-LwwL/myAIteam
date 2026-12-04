@@ -2,9 +2,11 @@ package service
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
+	"project-center/internal/auth"
 	"project-center/internal/database"
 	"project-center/internal/id"
 	"project-center/internal/model"
@@ -58,6 +60,57 @@ func canTransition(from, to model.TaskStatus) bool {
 		}
 	}
 	return false
+}
+
+// requireTaskOwnership enforces that an agent principal may only mutate tasks
+// assigned to itself. Admin (and unauthenticated internal/system) callers are
+// trusted.
+func requireTaskOwnership(ctx context.Context, task *model.Task) error {
+	p := auth.PrincipalFromContext(ctx)
+	if p == nil || p.IsAdmin() {
+		return nil
+	}
+	if !p.IsAgent() {
+		return &TxError{"operation requires an agent or administrator identity"}
+	}
+	if task.AssignedAgentID == nil || *task.AssignedAgentID != p.AgentID {
+		return &TxError{"agent does not own this task"}
+	}
+	return nil
+}
+
+// requireManagePermission enforces PM/admin for management operations when a
+// caller identity is present.
+func requireManagePermission(ctx context.Context, operation string) error {
+	p := auth.PrincipalFromContext(ctx)
+	if p == nil || p.IsAdmin() || p.IsPM() {
+		return nil
+	}
+	return &TxError{operation + " requires PM or administrator permission"}
+}
+
+// roleAllowsTaskTypeTx checks the configured role profile for a task type.
+// Unconfigured roles keep the legacy permissive behavior.
+func roleAllowsTaskTypeTx(ctx context.Context, tx repository.DBTX, roleKey, taskType string) (bool, error) {
+	role, err := newRoleRepo(tx).GetByKey(ctx, strings.ToUpper(roleKey))
+	if err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return true, nil
+		}
+		return false, err
+	}
+	if !role.Enabled {
+		return false, nil
+	}
+	if len(role.AllowedTaskTypes) == 0 {
+		return true, nil
+	}
+	for _, allowed := range role.AllowedTaskTypes {
+		if strings.EqualFold(allowed, taskType) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 type CreateTaskInput struct {
@@ -193,6 +246,9 @@ func (s *TaskService) Update(ctx context.Context, id string, in UpdateTaskInput)
 
 // Assign assigns an agent to a pending task.
 func (s *TaskService) Assign(ctx context.Context, id, agentID string) (*model.Task, error) {
+	if err := requireManagePermission(ctx, "assign_task"); err != nil {
+		return nil, err
+	}
 	return runTxValue(ctx, s.db, func(ctx context.Context, tx repository.DBTX) (model.Task, error) {
 		task, err := newTaskRepo(tx).Get(ctx, id)
 		if err != nil {
@@ -232,6 +288,21 @@ func (s *TaskService) Claim(ctx context.Context, id, agentID string) (*model.Tas
 		if err != nil {
 			return model.Task{}, err
 		}
+		if p := auth.PrincipalFromContext(ctx); p != nil && !p.IsAdmin() {
+			if !p.IsAgent() {
+				return model.Task{}, &TxError{"claim_task requires an agent or administrator identity"}
+			}
+			if p.AgentID != agentID {
+				return model.Task{}, &TxError{"an agent can only claim tasks as itself"}
+			}
+			allowed, err := roleAllowsTaskTypeTx(ctx, tx, p.Role, task.TaskType)
+			if err != nil {
+				return model.Task{}, err
+			}
+			if !allowed {
+				return model.Task{}, &TxError{"role " + p.Role + " is not allowed to work on task type " + task.TaskType}
+			}
+		}
 		if task.Status != model.TaskPending {
 			return model.Task{}, &TxError{"task cannot be claimed in status " + string(task.Status)}
 		}
@@ -270,6 +341,9 @@ func (s *TaskService) Release(ctx context.Context, id string) (*model.Task, erro
 		if err != nil {
 			return model.Task{}, err
 		}
+		if err := requireTaskOwnership(ctx, task); err != nil {
+			return model.Task{}, err
+		}
 		if task.Status != model.TaskAssigned {
 			return model.Task{}, &TxError{"only an assigned task can be released"}
 		}
@@ -288,6 +362,13 @@ func (s *TaskService) Release(ctx context.Context, id string) (*model.Task, erro
 
 // Start moves an assigned task to in_progress.
 func (s *TaskService) Start(ctx context.Context, id string) (*model.Task, error) {
+	task, err := s.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := requireTaskOwnership(ctx, task); err != nil {
+		return nil, err
+	}
 	return s.transition(ctx, id, model.TaskInProgress, "TASK_STARTED", nil)
 }
 
@@ -296,6 +377,9 @@ func (s *TaskService) Progress(ctx context.Context, id string, percent int) (*mo
 	return runTxValue(ctx, s.db, func(ctx context.Context, tx repository.DBTX) (model.Task, error) {
 		task, err := newTaskRepo(tx).Get(ctx, id)
 		if err != nil {
+			return model.Task{}, err
+		}
+		if err := requireTaskOwnership(ctx, task); err != nil {
 			return model.Task{}, err
 		}
 		if task.Status != model.TaskInProgress {
@@ -321,6 +405,9 @@ func (s *TaskService) Submit(ctx context.Context, id string, result SubmitResult
 	return runTxValue(ctx, s.db, func(ctx context.Context, tx repository.DBTX) (model.Task, error) {
 		task, err := newTaskRepo(tx).Get(ctx, id)
 		if err != nil {
+			return model.Task{}, err
+		}
+		if err := requireTaskOwnership(ctx, task); err != nil {
 			return model.Task{}, err
 		}
 		if task.Status != model.TaskInProgress {
@@ -362,11 +449,17 @@ func (s *TaskService) Reject(ctx context.Context, id string) (*model.Task, error
 // Complete marks a task completed. Only submitted/reviewing/testing tasks can
 // be completed; a developer cannot skip review and acceptance.
 func (s *TaskService) Complete(ctx context.Context, id string) (*model.Task, error) {
+	if err := requireManagePermission(ctx, "approve_task"); err != nil {
+		return nil, err
+	}
 	return s.transition(ctx, id, model.TaskCompleted, "TASK_COMPLETED", nil)
 }
 
 // Cancel cancels a task in an allowed state.
 func (s *TaskService) Cancel(ctx context.Context, id string) (*model.Task, error) {
+	if err := requireManagePermission(ctx, "cancel_task"); err != nil {
+		return nil, err
+	}
 	return runTxValue(ctx, s.db, func(ctx context.Context, tx repository.DBTX) (model.Task, error) {
 		task, err := newTaskRepo(tx).Get(ctx, id)
 		if err != nil {

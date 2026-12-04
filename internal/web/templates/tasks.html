@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>{{template "head" .}}</head>
+<body>
+  <div class="layout">
+    {{template "sidebar" .}}
+    <main class="content">
+      <h1>Tasks</h1>
+      {{if .Error}}<div class="flash error">{{.Error}}</div>{{end}}
+      <form method="post" action="/admin/tasks" class="form">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <input name="project_id" placeholder="Project ID" required>
+        <input name="title" placeholder="Task title" required>
+        <input name="task_type" placeholder="DEVELOPMENT" required>
+        <button type="submit">Create</button>
+      </form>
+      <table class="table">
+        <thead><tr><th>ID</th><th>Project</th><th>Title</th><th>Type</th><th>Status</th><th>Assigned</th><th>Progress</th></tr></thead>
+        <tbody>
+        {{range .Tasks}}
+          <tr><td>{{.ID}}</td><td>{{.ProjectID}}</td><td>{{.Title}}</td><td>{{.TaskType}}</td><td>{{.Status}}</td><td>{{.AssignedAgentID}}</td><td>{{.Progress}}</td></tr>
+        {{else}}<tr><td colspan="7" class="muted">No tasks.</td></tr>{{end}}
+        </tbody>
+      </table>
+    </main>
+  </div>
+  <script src="/admin/static/app.js"></script>
+</body>
+</html>
